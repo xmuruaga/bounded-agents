@@ -430,7 +430,7 @@ class CompositionChecker:
         approvals bound to them are unchanged, but it fills no step and adds
         no action class. Only an open act can be closed, and only once.
         """
-        with self._lock:
+        with self.session_lock, self._lock:
             for entry in self._history_entries:
                 if entry.seq == seq:
                     if not entry.open:

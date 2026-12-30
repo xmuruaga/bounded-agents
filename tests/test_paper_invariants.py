@@ -346,10 +346,18 @@ class TestEffectOrder:
         held = pdp.evaluate(_action("user:alice", "read", "db:salary"), root, budget, checker)
         assert not held.admitted
         assert "history_pending" in held.condition_results["composition_closure"].detail
+        pdp._evidence_sink.set_available(False)
+        with pytest.raises(RuntimeError, match="outcome"):
+            pdp.report_outcome(checker, root, d.act_seq)
+        assert checker.open_acts == (d.act_seq,)
+        pdp._evidence_sink.set_available(True)
         pdp.report_outcome(checker, root, d.act_seq)
+        with pytest.raises(ValueError):
+            pdp.report_outcome(checker, root, d.act_seq)
+        outcomes = [p for p in pdp._evidence_sink.packages if p.get("event") == "outcome"]
+        assert [p["act_seq"] for p in outcomes] == [d.act_seq]
         assert checker.open_acts == ()
-        assert pdp.evaluate(_action("user:alice", "read", "db:salary"), root, budget,
-                            checker).admitted
+        assert pdp.evaluate(_action("user:alice", "read", "db:salary"), root, budget, checker).admitted
 
 
 # ---------------------------------------------------------------------------
@@ -649,6 +657,11 @@ class TestUnknownCost:
         # A free action is unaffected.
         assert pdp.evaluate(_action("agent:orch", "read", "docs:b"), envs[1], budget,
                             checker).admitted
+        pdp._evidence_sink.set_available(False)
+        with pytest.raises(RuntimeError, match="settlement"):
+            pdp.settle_cost(budget, envs[1], SPEC.max_cost - 0.5)
+        assert budget.unsettled_costs == 1 and budget.cumulative_cost == 0
+        pdp._evidence_sink.set_available(True)
         pdp.settle_cost(budget, envs[1], SPEC.max_cost - 0.5)
         assert budget.cumulative_cost == pytest.approx(SPEC.max_cost - 0.5)
         assert pdp.evaluate(_action("agent:orch", "read", "docs:c", compute_cost=0.4),

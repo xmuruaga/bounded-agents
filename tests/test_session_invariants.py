@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -107,54 +108,45 @@ def test_record_refuses_a_taken_position():
     assert [p["admitted"] for p in pdp._evidence_sink._packages] == [False]
 
 
-def test_two_pdps_sharing_a_session_never_admit_both_halves_of_a_pair():
-    both = 0
+def test_two_pdps_sharing_a_session_never_admit_both_halves_of_a_pair(race):
+    actions = (_act("read", "docs:a"), _act("send", "email:x"))
     for _ in range(200):
         checker = CompositionChecker(restrictions=frozenset({("read", "send")}))
-        budget = BudgetState(spec=SPEC)
-        env = _env()
-        pdps = [_pdp(), _pdp()]
-        results = [None, None]
-        barrier = threading.Barrier(2)
-
-        def run(i, action):
-            barrier.wait()
-            results[i] = pdps[i].evaluate(action, env, budget, checker)
-
-        threads = [threading.Thread(target=run, args=(0, _act("read", "docs:a"))),
-                   threading.Thread(target=run, args=(1, _act("send", "email:x")))]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        if results[0].admitted and results[1].admitted:
-            both += 1
-        assert checker.admission_count == sum(r.admitted for r in results)
-    assert both == 0
+        env, budget = _env(), BudgetState(spec=SPEC)
+        decisions = race(lambda i: _pdp().evaluate(actions[i], env, budget, checker), 2)
+        assert sum(d.admitted for d in decisions) == checker.admission_count == 1
 
 
-def test_two_pdps_sharing_a_session_never_exceed_the_ceiling():
-    spec = DelegationBudgetSpec(3, 1.0, 5, "internal", True, 100.0)
+def test_two_pdps_sharing_a_session_never_exceed_the_ceiling(race):
+    spend = _act("read", "docs:a", blast_radius=0.4)
     for _ in range(100):
-        checker = CompositionChecker()
-        budget = BudgetState(spec=spec)
-        env = _env(spec=spec)
-        pdps = [_pdp() for _ in range(4)]
-        barrier = threading.Barrier(4)
-        admitted = []
+        env, checker, budget = _env(), CompositionChecker(), BudgetState(spec=SPEC)
+        decisions = race(lambda i: _pdp().evaluate(spend, env, budget, checker), 4)
+        assert budget.cumulative_blast_radius == pytest.approx(0.8)
+        assert sum(d.admitted for d in decisions) == checker.admission_count == 2
 
-        def run(i):
-            barrier.wait()
-            d = pdps[i].evaluate(_act("read", "docs:a", blast_radius=0.4), env, budget, checker)
-            admitted.append(d.admitted)
+    # A second PDP cannot settle a cost while admission evidence is being recorded.
+    budget = BudgetState(spec=SPEC, unsettled_costs=1)
+    writer, reporter = _pdp(), _pdp()
+    env, checker = _env(), CompositionChecker()
+    started = threading.Event()
+    commit = writer._evidence_sink.commit
 
-        threads = [threading.Thread(target=run, args=(i,)) for i in range(4)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        assert budget.cumulative_blast_radius <= spec.max_blast_radius + 1e-9
-        assert sum(admitted) == checker.admission_count
+    def settle():
+        started.set()
+        reporter.settle_cost(budget, env, SPEC.max_cost)
+
+    def check_commit(package):
+        future = pool.submit(settle)
+        assert started.wait(10)
+        with pytest.raises(TimeoutError):
+            future.result(timeout=0.1)
+        return commit(package)
+
+    writer._evidence_sink.commit = check_commit
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert writer.evaluate(_act("read", "docs:a"), env, budget, checker).admitted
+    assert budget.is_exhausted and budget.unsettled_costs == 0
 
 
 # --- S3 -----------------------------------------------------------------------

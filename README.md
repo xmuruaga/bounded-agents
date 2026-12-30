@@ -18,7 +18,7 @@ Tag `v2.0.0` contains the reference implementation, evaluation tools, configurat
 
 **Checking the reported values.** `scripts/verify_revision_numbers.py` recomputes figures from the archived results and checks them against [reported_values.json](scripts/reported_values.json). The reference values were checked against the author manuscript before release. Each entry records the numeric tokens in order and a SHA-256 digest of the formatted claim with whitespace normalized. The digest also covers signs, units and counts written as words. The script runs without the journal manuscript or PDF. Install the evaluation extras for the AgentDojo suite checks.
 
-**Reproducibility note.** During pre-release testing, a concurrent run with multiple policy decision points (PDPs) sharing a session produced an inconsistent admission count. This release includes the session lock from 2.0.1 in `apc/compose.py` and `apc/pdp.py`. It serializes decisions and outcome reporting for PDPs sharing the same in-process history. The measurements in the paper predate this change. The archived results and tests are unchanged.
+**Reproducibility note.** The measurements in the article predate three changes to the reference implementation. Policy decision points sharing the same in-process session history now serialize admissions and outcome reports. A shared budget lock prevents cost settlement from interrupting an admission between the budget check and the charge. If the evidence store rejects an outcome or settlement, the report raises an error and remains pending for retry. Retry the report only, without executing the action again. The archived results are unchanged. The regression tests cover these cases.
 
 ## Quick Start
 

@@ -434,22 +434,21 @@ class PolicyDecisionPoint:
                 denial_reasons=["envelope expired"],
             )
 
-        # --- Rule 6: Budget exhaustion ---
-        if budget.is_exhausted:
-            return AdmissibilityDecision(
-                admitted=False,
-                denial_reasons=["budget exhausted"],
-            )
+        # Lock order: PDP, session history, then budget. Settlement takes the
+        # same budget lock, even when it comes through another PDP.
+        with self._lock, composition_checker.session_lock, budget.transaction_lock:
+            # --- Rule 6: Budget exhaustion ---
+            if budget.is_exhausted:
+                return AdmissibilityDecision(
+                    admitted=False, denial_reasons=["budget exhausted"],
+                )
 
-        # --- Rule 7: Evidence availability ---
-        if not self._evidence_sink.is_available:
-            return AdmissibilityDecision(
-                admitted=False,
-                denial_reasons=["evidence sink unavailable"],
-            )
+            # --- Rule 7: Evidence availability ---
+            if not self._evidence_sink.is_available:
+                return AdmissibilityDecision(
+                    admitted=False, denial_reasons=["evidence sink unavailable"],
+                )
 
-        # Serialize check, record and charge across PDPs sharing this session.
-        with self._lock, composition_checker.session_lock:
             return self._evaluate_conditions(
                 action, envelope, budget, composition_checker,
                 approval_token_id, intent_checker,
@@ -588,9 +587,7 @@ class PolicyDecisionPoint:
                 return AdmissibilityDecision(
                     admitted=False, condition_results=conditions, denial_reasons=[reason],
                 )
-            # Consume budget against the acting principal's ceilings. C2c
-            # checked it on this position and the record serialized it, so
-            # this cannot fail unless something consumes outside admission.
+            # The budget lock has covered C2c through this charge.
             charged = budget.consume(self._cost(action), ceiling=envelope.budget_spec)
             if not charged.allowed:
                 raise RuntimeError(
@@ -638,17 +635,21 @@ class PolicyDecisionPoint:
 
         Only the PEP that admitted the act should report it, and only once.
         A failed act had no effect: it keeps its position but fills no step.
-        A completed one stops holding back other acts.
+        A completed act stops holding back other acts.
+        If evidence cannot be saved the act stays open for a retry.
         """
         with self._lock, composition_checker.session_lock:
-            composition_checker.report_outcome(act_seq, failed=failed)
-            self._evidence_sink.commit({
+            if composition_checker.outcome(act_seq) != "open":
+                raise ValueError(f"act {act_seq} is not open")
+            if not self._evidence_sink.commit({
                 "event": "outcome",
                 "act_seq": act_seq,
                 "outcome": "failed" if failed else "completed",
                 "envelope_id": envelope.envelope_id,
                 "task_session_id": envelope.task_session_id,
-            })
+            }):
+                raise RuntimeError(f"outcome of act {act_seq} not recorded: evidence unavailable")
+            composition_checker.report_outcome(act_seq, failed=failed)
 
     def settle_cost(
         self, budget: BudgetState, envelope: AuthorizationEnvelope, amount: float,
@@ -656,16 +657,16 @@ class PolicyDecisionPoint:
         """Book the reported cost of an act that was admitted with an unseen cost.
 
         Until it is booked, later actions that spend the cost budget need an
-        approval (an unseen amount is never taken as zero).
+        approval (an unseen amount is never taken as zero). A failed evidence
+        write leaves the cost unsettled so that the report can be retried.
         """
         with self._lock:
-            budget.settle_cost(amount)
-            self._evidence_sink.commit({
+            budget.settle_cost(amount, confirm=lambda: self._evidence_sink.commit({
                 "event": "cost_settled",
                 "amount": amount,
                 "envelope_id": envelope.envelope_id,
                 "task_session_id": envelope.task_session_id,
-            })
+            }))
 
     # --- Individual condition checks ---
 

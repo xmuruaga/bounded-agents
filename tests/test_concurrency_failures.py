@@ -13,8 +13,8 @@ Invariants pinned here:
 
 from __future__ import annotations
 
-import threading
 import time
+from unittest.mock import Mock
 
 from apc.approval import ApprovalStore
 from apc.budget import BudgetState
@@ -29,10 +29,12 @@ SCOPE = Scope(frozenset({"docs:*", "email:*"}), frozenset({"read", "send_externa
 SPEC = DelegationBudgetSpec(4, 1.0, 100, "internal", True, 1000.0)
 
 
-def _env():
+def _env(spec=SPEC, *, delegate=True):
     user = Principal("user:alice", ExecutionRole.AS_USER, SCOPE)
-    env = AuthorizationEnvelope("e", "s", user, SCOPE, SPEC, expires_at=time.time() + 600)
+    env = AuthorizationEnvelope("e", "s", user, SCOPE, spec, expires_at=time.time() + 600)
     env.sign(KEY)
+    if not delegate:
+        return env
     return env.narrow(Principal("agent:a", ExecutionRole.AS_AGENT, SCOPE), KEY)
 
 
@@ -46,43 +48,25 @@ def _act(action_type: str, resource: str, **kw) -> ProposedAction:
                           sensitivity_class="internal", **kw)
 
 
-def _race(fn, n: int) -> list:
-    barrier = threading.Barrier(n)
-    out: list = [None] * n
-
-    def run(i: int) -> None:
-        barrier.wait()
-        out[i] = fn(i)
-
-    threads = [threading.Thread(target=run, args=(i,)) for i in range(n)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    return out
-
-
-def test_racing_halves_of_a_prohibited_pair_admit_at_most_one():
+def test_racing_halves_of_a_prohibited_pair_admit_at_most_one(race):
     for _ in range(50):
         env, pdp = _env(), _pdp()
         checker = CompositionChecker(restrictions=frozenset({("read", "send_external")}))
         budget = BudgetState(spec=SPEC)
         actions = [_act("read", "docs:salary"), _act("send_external", "email:press")]
-        results = _race(lambda i: pdp.evaluate(actions[i % 2], env, budget, checker), 8)
+        results = race(lambda i: pdp.evaluate(actions[i % 2], env, budget, checker), 8)
         admitted_classes = {actions[i % 2].action_type for i, d in enumerate(results)
                             if d.admitted}
         assert admitted_classes != {"read", "send_external"}
 
 
-def test_racing_spenders_never_exceed_the_budget():
+def test_racing_spenders_never_exceed_the_budget(race):
     tight = DelegationBudgetSpec(4, 0.5, 100, "internal", True, 1000.0)
-    user = Principal("user:alice", ExecutionRole.AS_USER, SCOPE)
-    env = AuthorizationEnvelope("e", "s", user, SCOPE, tight, expires_at=time.time() + 600)
-    env.sign(KEY)
-    pdp, checker, budget = _pdp(), CompositionChecker(), BudgetState(spec=tight)
+    env, pdp = _env(tight, delegate=False), _pdp()
+    checker, budget = CompositionChecker(), BudgetState(spec=tight)
     action = ProposedAction("read", "docs:x", {}, "user:alice", "s", "1.0",
                             sensitivity_class="internal", blast_radius=0.1)
-    results = _race(lambda i: pdp.evaluate(action, env, budget, checker), 32)
+    results = race(lambda i: pdp.evaluate(action, env, budget, checker), 32)
     assert sum(d.admitted for d in results) == 5
     assert budget.cumulative_blast_radius <= 0.5 + 1e-9
 
@@ -98,19 +82,10 @@ def test_evidence_sink_down_mid_session_denies_and_records_nothing():
     assert abs(budget.cumulative_blast_radius - 0.1) < 1e-9
 
 
-class _FailingBackend:
-    def store(self, package):
-        return False
-
-    def verify_integrity(self):
-        return True
-
-
 def test_commit_failure_after_admission_leaves_no_trace():
-    env = _env()
-    pdp = _pdp(EvidenceSink(backend=_FailingBackend()))
+    sink = EvidenceSink(backend=Mock(store=Mock(return_value=False)))
     checker, budget = CompositionChecker(), BudgetState(spec=SPEC)
-    d = pdp.evaluate(_act("read", "docs:a", blast_radius=0.2), env, budget, checker)
+    d = _pdp(sink).evaluate(_act("read", "docs:a", blast_radius=0.2), _env(), budget, checker)
     assert not d.admitted
     assert "evidence commit failed" in d.denial_reasons[0]
     assert checker.admission_count == 0

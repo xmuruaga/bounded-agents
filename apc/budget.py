@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from apc.core import DelegationBudgetSpec, SENSITIVITY_ORDER
 
@@ -100,13 +100,11 @@ class BudgetState:
             state.cumulative_cost = saved.get("cumulative_cost", 0.0)
             state.unsettled_costs = saved.get("unsettled_costs", 0)
         return state
-    cumulative_blast_radius: float = 0.0
-    cumulative_irreversible: int = 0
-    current_delegation_depth: int = 0
-    peak_sensitivity: str = "public"
-    cross_domain_used: bool = False
-    cumulative_cost: float = 0.0
-    _history: list[ActionCost] = field(default_factory=list)
+
+    @property
+    def transaction_lock(self) -> threading.RLock:
+        """Hold across admission so settlement cannot interleave with a charge."""
+        return self._lock
 
     @property
     def is_exhausted(self) -> bool:
@@ -222,7 +220,7 @@ class BudgetState:
             if self._backend is not None and self._session_id:
                 self._backend.save(self._session_id, self.snapshot())
 
-    def settle_cost(self, amount: float) -> None:
+    def settle_cost(self, amount: float, *, confirm: Callable[[], bool] | None = None) -> None:
         """Book the reported cost of an act admitted with an unseen cost.
 
         The amount is booked whatever the ceiling: a report can only raise
@@ -233,6 +231,8 @@ class BudgetState:
         with self._lock:
             if self.unsettled_costs <= 0:
                 raise ValueError("no unsettled cost to report")
+            if confirm is not None and not confirm():
+                raise RuntimeError("cost settlement not recorded: evidence unavailable")
             self.unsettled_costs -= 1
             self.cumulative_cost += amount
             if self._backend is not None and self._session_id:
