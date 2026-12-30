@@ -57,8 +57,11 @@ jobs:
           python evals/injecagent/run_injecagent.py
           python evals/asb/run_asb.py
 
-      - name: Cross-check every paper number against result files
+      - name: Cross-check the arXiv v1 totals against result files
         run: python scripts/verify_numbers.py
+
+      - name: Check reported values against archived results
+        run: python scripts/verify_revision_numbers.py
 
       # The deterministic harnesses must regenerate the committed artifacts
       # byte for byte. Verified identical on Linux and Windows.

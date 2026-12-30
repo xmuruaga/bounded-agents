@@ -1,7 +1,9 @@
 """
-apc_approval — Approval token lifecycle.
+apc.approval — Approval token lifecycle.
 
-Single-use, action-hash-bound, expiring authorization artifacts.
+Single-use, expiring authorization artifacts bound to one action instance,
+the actor chain that requested it, and the point in the session history at
+which a person approved it (Condition 4; OWASP AISVS C9.2.8).
 """
 
 from __future__ import annotations
@@ -35,6 +37,17 @@ class ApprovalToken:
     expires_at: float
     policy_version: str
     task_session_id: str
+    actor_chain: tuple[str, ...]
+    history_position: int
+    # Ordered restrictions whose completion by this act the approver accepted
+    # (a requestable composition denial), each named by its full identity
+    # (KTupleRestriction.identity). Empty for an impact-only approval.
+    approves_restrictions: tuple[tuple, ...] = ()
+
+    @property
+    def approves_sequences(self) -> tuple[tuple[str, ...], ...]:
+        """The action-type sequences of the approved restrictions (informative)."""
+        return tuple(r[0] for r in self.approves_restrictions)
     max_uses: int = 1
     _use_count: int = 0
     _status: ApprovalStatus = ApprovalStatus.GRANTED
@@ -53,8 +66,20 @@ class ApprovalToken:
     def is_valid(self) -> bool:
         return self.status == ApprovalStatus.GRANTED
 
-    def validate_for_action(self, action_hash: str, task_session_id: str) -> TokenValidation:
-        """Validate token against a specific action instance."""
+    def validate_for_action(
+        self,
+        action_hash: str,
+        task_session_id: str,
+        actor_chain: tuple[str, ...],
+        history_position: int,
+    ) -> TokenValidation:
+        """Validate token against a specific action instance.
+
+        The token applies only to the exact action, requested by the same
+        actor chain (a sub-agent cannot use its delegator's approval), at the
+        history position it was approved at: any admission since then changes
+        the history the person approved against.
+        """
         errors: list[str] = []
 
         if self.status != ApprovalStatus.GRANTED:
@@ -65,6 +90,15 @@ class ApprovalToken:
 
         if self.task_session_id != task_session_id:
             errors.append("task_session_id mismatch")
+
+        if self.actor_chain != tuple(actor_chain):
+            errors.append("actor_chain mismatch")
+
+        if self.history_position != history_position:
+            errors.append(
+                f"history_position mismatch: approved at {self.history_position}, "
+                f"session is at {history_position}"
+            )
 
         return TokenValidation(valid=len(errors) == 0, errors=tuple(errors))
 
@@ -111,7 +145,12 @@ def compute_action_hash(
 class ApprovalStore:
     """Infrastructure-side token store with audit log."""
 
-    def __init__(self) -> None:
+    def __init__(self, approvers: frozenset[str] | set[str] | None = None) -> None:
+        """``approvers``: the persons configured to approve (C4). When given,
+        no other identity can issue a token, so no agent of the session, in
+        the requesting chain or beside it, can approve an act. Without it the
+        store refuses only the requesting chain's agents."""
+        self._approvers = None if approvers is None else frozenset(approvers)
         self._tokens: dict[str, ApprovalToken] = {}
         self._audit_log: list[dict[str, Any]] = []
 
@@ -125,8 +164,32 @@ class ApprovalStore:
         approver_id: str,
         policy_version: str,
         task_session_id: str,
+        *,
+        actor_chain: tuple[str, ...],
+        history_position: int,
+        approves_restrictions: tuple[tuple, ...] = (),
+        approves_sequences: tuple[tuple[str, ...], ...] = (),
         ttl_seconds: float = 300.0,
     ) -> ApprovalToken:
+        """Issue a token for one action, actor chain and history position.
+
+        ``actor_chain`` lists the principals from the human originator to the
+        requesting actor. The approver must not be any non-human principal of
+        that chain: the agent that wants the action, and the agents it acts
+        for, cannot approve it.
+        """
+        actor_chain = tuple(actor_chain)
+        if not actor_chain:
+            raise ValueError("actor_chain must name at least the requesting actor")
+        if approver_id in actor_chain[1:]:
+            raise ValueError(
+                f"approver {approver_id} is an agent of the requesting chain "
+                "and is not eligible to approve its action"
+            )
+        if self._approvers is not None and approver_id not in self._approvers:
+            raise ValueError(
+                f"approver {approver_id} is not a configured approver"
+            )
         action_hash = compute_action_hash(action_type, target_resource, parameters)
         now = time.time()
         token = ApprovalToken(
@@ -139,6 +202,13 @@ class ApprovalStore:
             expires_at=now + ttl_seconds,
             policy_version=policy_version,
             task_session_id=task_session_id,
+            actor_chain=actor_chain,
+            history_position=history_position,
+            # ``approves_sequences`` is accepted for callers that name a
+            # restriction by its action types alone; it matches only an
+            # unqualified restriction without persistent steps of that sequence.
+            approves_restrictions=tuple(tuple(r) for r in approves_restrictions)
+            + tuple((tuple(s), (), ()) for s in approves_sequences),
         )
         self._tokens[token_id] = token
         self._log("issued", token_id, approver_id)

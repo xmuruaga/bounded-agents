@@ -1,38 +1,32 @@
 """
 Bounded Agents -- APC Reference Implementation Demo
 ====================================================
-Demonstrates every formal claim from the paper as executable code.
+Demonstrates the paper's model and conditions as executable code.
 
-  python scripts/demo.py
+  python demo.py
 
 No dependencies beyond Python 3.11+.
 
 Paper: "Bounded Agents: Delegation Security for Multi-Agent AI Systems"
-       Xabier Muruaga, 2026. arXiv:2608.15888
-       https://arxiv.org/abs/2608.15888
+       (arXiv:2608.15888; accepted in Cyber Security and Applications)
 
-Paper-to-demo mapping:
-  S4 Definition 4.1 (Scope)           -> Section 1 (Scope Algebra)
-  S4 Definition 4.2 (Principal Chain)  -> Section 2 (Delegation Chain)
-  S4 Theorem 4.1 (BR Monotonicity)    -> Section 2 (Blast Radius)
-  S5 Condition 1 (Identity)           -> Section 3 (Identity Binding)
-  S5 Condition 2 (Scope+Comp)         -> Section 4 (Composition Closure / Theorem 5.1)
-  S5 Condition 3 (Context)            -> Section 5 (Context Binding)
-  S5 Condition 4 (Approval)           -> Section 6 (Approval Binding)
-  S5 Condition 5 (Evidence)           -> Section 7 (Evidence Commitment / Rule 7)
-  S5 Condition 6 (Intent)             -> Section 8 (Intent Binding / Proposition 5.1)
-  S4 Definition 4.3 (Budget)          -> Section 9 (Delegation Budget)
-  S7 Case Study I                     -> Section 10 (MCP Document Processing)
-  S7 Case Study II                    -> Section 11 (Multi-Agent DevOps Pipeline)
-  Appendix A.6 Worked Example         -> Section 12 (Worked Example)
+Paper-to-demo mapping (numbering of the revised manuscript):
+  S4.2 Definition 4.1 (Scope)           -> Section 1 (Scope Algebra)
+  S4.3 Definition 4.2 (Principal chain) -> Section 2 (Delegation Chain)
+  S4.4 Lemma 4.6, Proposition 4.7       -> Section 2 (Blast Radius)
+  S5.3 C1 (Identity)                    -> Section 3 (Identity Binding)
+  S5.3 C2b / S4.7 Theorem 4.13          -> Section 4 (Composition Closure)
+  S5.3 C3 (Context)                     -> Section 5 (Context Binding)
+  S5.3 C4 (Approval)                    -> Section 6 (Approval Binding)
+  S5.3 C5 (Evidence)                    -> Section 7 (Evidence Commitment)
+  S5.3 C6 / S4.5 Prop. 4.9              -> Section 8 (Intent Binding)
+  S4.3 Definition 4.3 (Budget)          -> Section 9 (Delegation Budget)
+  Worked example (not in the paper)     -> Section 10 (MCP Document Processing)
+  Worked example (not in the paper)     -> Section 11 (Multi-Agent DevOps Pipeline)
+  Worked example (not the S4.4 example) -> Section 12 (Worked Example)
 """
-import sys
+import logging
 import time
-from pathlib import Path
-
-# Run from a fresh clone without installing the package first.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from apc.core import (
     Scope, Principal, ExecutionRole,
     AuthorizationEnvelope, DelegationBudgetSpec,
@@ -40,11 +34,14 @@ from apc.core import (
     blast_radius_max, verify_blast_radius_monotonicity,
 )
 from apc.budget import BudgetState, ActionCost
-from apc.compose import CompositionChecker, ActionClassMapping
-from apc.approval import ApprovalStore, compute_action_hash
+from apc.compose import CompositionChecker
+from apc.approval import ApprovalStore
 from apc.calibrate import ImpactWeights
 from apc.intent import IntentSpec, IntentChecker, IntentEnforcementMode
-from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink
+from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink, actor_chain
+
+# Every decision is printed below; the library's own log lines would repeat it.
+logging.getLogger("apc").setLevel(logging.ERROR)
 
 KEY = b"infrastructure-signing-key"
 SEP = "=" * 72
@@ -62,9 +59,9 @@ def result_line(label: str, decision) -> None:
 
 
 # =========================================================================
-# 1. SCOPE ALGEBRA -- S4, Definition 4.1
+# 1. SCOPE ALGEBRA -- S4.2, Definition 4.1
 # =========================================================================
-section("1. Scope Algebra -- Definition 4.1 (S4)")
+section("1. Scope Algebra -- Definition 4.1 (S4.2)")
 
 s_user = Scope(
     resources=frozenset({"docs:*", "email:internal", "email:external"}),
@@ -102,9 +99,9 @@ print("  Commutativity: OK   Idempotency: OK")
 
 
 # =========================================================================
-# 2. DELEGATION CHAIN + BLAST RADIUS -- S4, Definition 4.2, Theorem 4.1
+# 2. DELEGATION CHAIN + BLAST RADIUS -- S4.3-4.4, Definition 4.2, Lemma 4.6 and Proposition 4.7
 # =========================================================================
-section("2. Delegation Chain + Blast Radius -- Definition 4.2, Theorem 4.1")
+section("2. Delegation Chain + Blast Radius -- Definition 4.2, Lemma 4.6 and Proposition 4.7")
 
 user = Principal("user:alice", ExecutionRole.AS_USER, s_user)
 agent = Principal("agent:doc-processor", ExecutionRole.ON_BEHALF_OF, s_agent)
@@ -162,9 +159,9 @@ assert "docs:*" in br_budget
 
 
 # =========================================================================
-# 3. IDENTITY BINDING -- S5, Condition 1
+# 3. IDENTITY BINDING -- S5.3, C1
 # =========================================================================
-section("3. Identity Binding -- Condition 1 (S5)")
+section("3. Identity Binding -- C1 (S5.3)")
 
 store = ApprovalStore()
 sink = EvidenceSink()
@@ -173,7 +170,7 @@ pdp = PolicyDecisionPoint(
     approval_threshold=0.5, approval_store=store, evidence_sink=sink,
 )
 budget = BudgetState(spec=budget_spec)
-checker = CompositionChecker(restrictions=frozenset())
+checker = CompositionChecker(restrictions=env_agent.effective_scope.composition_restrictions)
 
 # Actor in chain — admitted
 a_ok = ProposedAction(
@@ -188,7 +185,7 @@ assert d_ok.admitted
 
 # Actor NOT in chain — denied
 budget2 = BudgetState(spec=budget_spec)
-checker2 = CompositionChecker(restrictions=frozenset())
+checker2 = CompositionChecker(restrictions=env_agent.effective_scope.composition_restrictions)
 a_bad = ProposedAction(
     action_type="read", target_resource="docs:*",
     parameters={}, actor_principal_id="agent:evil",
@@ -211,7 +208,7 @@ object.__setattr__(env_tampered, 'effective_scope', Scope(
     frozenset({"public", "regulated"}),
 ))
 budget3 = BudgetState(spec=budget_spec)
-checker3 = CompositionChecker(restrictions=frozenset())
+checker3 = CompositionChecker(restrictions=env_tampered.effective_scope.composition_restrictions)
 a_tamper = ProposedAction(
     action_type="read", target_resource="docs:*",
     parameters={}, actor_principal_id="user:alice",
@@ -224,9 +221,9 @@ assert not d_tamper.admitted
 
 
 # =========================================================================
-# 4. COMPOSITION CLOSURE -- S5, Condition 2b / Theorem 5.1
+# 4. COMPOSITION CLOSURE -- S5.3, C2b / S4.7, Theorem 4.13
 # =========================================================================
-section("4. Composition Closure -- Condition 2b, Theorem 5.1")
+section("4. Composition Closure -- C2b, Theorem 4.13")
 
 comp_scope = Scope(
     resources=frozenset({"docs:confidential", "email:external"}),
@@ -273,9 +270,9 @@ print(f"  Violation: (read, send) in X -- exfiltration blocked")
 
 
 # =========================================================================
-# 5. CONTEXT BINDING -- S5, Condition 3
+# 5. CONTEXT BINDING -- S5.3, C3
 # =========================================================================
-section("5. Context Binding -- Condition 3 (S5)")
+section("5. Context Binding -- C3 (S5.3)")
 
 ctx_user = Principal("user:bob", ExecutionRole.AS_USER, Scope(
     frozenset({"docs:x"}), frozenset({"read"}), frozenset({"public"}),
@@ -296,7 +293,7 @@ pdp5 = PolicyDecisionPoint(
 
 # Correct session — admitted
 budget5a = BudgetState(spec=ctx_spec)
-checker5a = CompositionChecker(restrictions=frozenset())
+checker5a = CompositionChecker(restrictions=ctx_env.effective_scope.composition_restrictions)
 a_ctx_ok = ProposedAction(
     action_type="read", target_resource="docs:x", parameters={},
     actor_principal_id="user:bob", task_session_id="session-ctx",
@@ -308,7 +305,7 @@ assert d_ctx_ok.admitted
 
 # Wrong session — denied (anti-replay)
 budget5b = BudgetState(spec=ctx_spec)
-checker5b = CompositionChecker(restrictions=frozenset())
+checker5b = CompositionChecker(restrictions=ctx_env.effective_scope.composition_restrictions)
 a_ctx_bad = ProposedAction(
     action_type="read", target_resource="docs:x", parameters={},
     actor_principal_id="user:bob", task_session_id="different-session",
@@ -320,7 +317,7 @@ assert not d_ctx_bad.admitted
 
 # Wrong policy version — denied
 budget5c = BudgetState(spec=ctx_spec)
-checker5c = CompositionChecker(restrictions=frozenset())
+checker5c = CompositionChecker(restrictions=ctx_env.effective_scope.composition_restrictions)
 a_ctx_ver = ProposedAction(
     action_type="read", target_resource="docs:x", parameters={},
     actor_principal_id="user:bob", task_session_id="session-ctx",
@@ -332,9 +329,9 @@ assert not d_ctx_ver.admitted
 
 
 # =========================================================================
-# 6. APPROVAL BINDING -- S5, Condition 4
+# 6. APPROVAL BINDING -- S5.3, C4
 # =========================================================================
-section("6. Approval Binding -- Condition 4 (S5)")
+section("6. Approval Binding -- C4 (S5.3)")
 
 appr_user = Principal("user:admin", ExecutionRole.AS_USER, Scope(
     frozenset({"db:prod"}), frozenset({"delete"}), frozenset({"confidential"}),
@@ -363,7 +360,7 @@ high_impact = ProposedAction(
 
 # Without approval — denied
 budget6a = BudgetState(spec=appr_spec)
-checker6a = CompositionChecker(restrictions=frozenset())
+checker6a = CompositionChecker(restrictions=appr_env.effective_scope.composition_restrictions)
 d_no_tok = pdp6.evaluate(high_impact, appr_env, budget6a, checker6a)
 result_line("High-impact delete WITHOUT approval token", d_no_tok)
 assert not d_no_tok.admitted
@@ -373,9 +370,10 @@ token = store6.issue(
     token_id="tok-demo-1", action_type="delete", target_resource="db:prod",
     parameters=params_del, scope_snapshot={}, approver_id="user:ciso",
     policy_version="1.0", task_session_id="session-appr",
+    actor_chain=actor_chain(appr_env, "user:admin"), history_position=0,
 )
 budget6b = BudgetState(spec=appr_spec)
-checker6b = CompositionChecker(restrictions=frozenset())
+checker6b = CompositionChecker(restrictions=appr_env.effective_scope.composition_restrictions)
 d_with_tok = pdp6.evaluate(
     high_impact, appr_env, budget6b, checker6b, approval_token_id="tok-demo-1",
 )
@@ -385,9 +383,9 @@ print(f"  Token consumed: {not store6.get('tok-demo-1').is_valid}")
 
 
 # =========================================================================
-# 7. EVIDENCE COMMITMENT -- S5, Condition 5 / Rule 7
+# 7. EVIDENCE COMMITMENT -- S5.3, C5 / App. D, rule 7
 # =========================================================================
-section("7. Evidence Commitment -- Condition 5, Rule 7")
+section("7. Evidence Commitment -- C5, App. D rule 7")
 
 ev_user = Principal("user:bob", ExecutionRole.AS_USER, Scope(
     frozenset({"docs:x"}), frozenset({"read"}), frozenset({"public"}),
@@ -407,7 +405,7 @@ pdp7a = PolicyDecisionPoint(
     approval_threshold=0.5, approval_store=store7a, evidence_sink=sink7a,
 )
 budget7a = BudgetState(spec=ev_spec)
-checker7a = CompositionChecker(restrictions=frozenset())
+checker7a = CompositionChecker(restrictions=ev_env.effective_scope.composition_restrictions)
 a_ev = ProposedAction(
     action_type="read", target_resource="docs:x", parameters={},
     actor_principal_id="user:bob", task_session_id="session-ev",
@@ -428,16 +426,16 @@ pdp7b = PolicyDecisionPoint(
     approval_threshold=0.5, approval_store=store7b, evidence_sink=sink7b,
 )
 budget7b = BudgetState(spec=ev_spec)
-checker7b = CompositionChecker(restrictions=frozenset())
+checker7b = CompositionChecker(restrictions=ev_env.effective_scope.composition_restrictions)
 d_ev_down = pdp7b.evaluate(a_ev, ev_env, budget7b, checker7b)
 result_line("Evidence sink UNAVAILABLE (Rule 7)", d_ev_down)
 assert not d_ev_down.admitted
 
 
 # =========================================================================
-# 8. INTENT BINDING -- S5, Condition 6 / Proposition 5.1
+# 8. INTENT BINDING -- S5.3, C6 / S4.5, Proposition 4.9
 # =========================================================================
-section("8. Intent Binding -- Condition 6, Proposition 5.1")
+section("8. Intent Binding -- C6, Proposition 4.9")
 
 intent_user = Principal("user:analyst", ExecutionRole.AS_USER, Scope(
     frozenset({"docs:contracts/acme", "docs:personnel/ceo"}),
@@ -468,7 +466,7 @@ pdp8 = PolicyDecisionPoint(
 
 # Within scope AND intent — admitted
 budget8a = BudgetState(spec=intent_spec_budget)
-checker8a = CompositionChecker(restrictions=frozenset())
+checker8a = CompositionChecker(restrictions=intent_env.effective_scope.composition_restrictions)
 a_intent_ok = ProposedAction(
     action_type="read", target_resource="docs:contracts/acme",
     parameters={}, actor_principal_id="user:analyst",
@@ -483,7 +481,7 @@ assert d_intent_ok.admitted
 
 # Within scope but OUTSIDE intent — denied
 budget8b = BudgetState(spec=intent_spec_budget)
-checker8b = CompositionChecker(restrictions=frozenset())
+checker8b = CompositionChecker(restrictions=intent_env.effective_scope.composition_restrictions)
 a_intent_bad = ProposedAction(
     action_type="read", target_resource="docs:personnel/ceo",
     parameters={}, actor_principal_id="user:analyst",
@@ -499,9 +497,9 @@ print(f"  Intent defines inner boundary; scope defines outer boundary")
 
 
 # =========================================================================
-# 9. DELEGATION BUDGET -- S4, Definition 4.3
+# 9. DELEGATION BUDGET -- S4.3, Definition 4.3
 # =========================================================================
-section("9. Delegation Budget -- Definition 4.3 (S4)")
+section("9. Delegation Budget -- Definition 4.3 (S4.3)")
 
 budget9_spec = DelegationBudgetSpec(
     max_delegation_depth=3, max_blast_radius=0.3,
@@ -535,9 +533,9 @@ assert not result_over.allowed
 
 
 # =========================================================================
-# 10. CASE STUDY I -- MCP Document Processing (S7)
+# 10. WORKED EXAMPLE -- MCP Document Processing (not the paper's case study)
 # =========================================================================
-section("10. Case Study I -- MCP Document Processing (S7)")
+section("10. Worked example -- MCP Document Processing (not the paper's case study)")
 
 cs1_user = Principal("user:legal-analyst", ExecutionRole.AS_USER, Scope(
     resources=frozenset({"mcp:doc-retrieval", "mcp:metadata-search",
@@ -607,9 +605,9 @@ print(f"  Exfiltration blocked by scope narrowing + composition closure")
 
 
 # =========================================================================
-# 11. CASE STUDY II -- Multi-Agent DevOps Pipeline (S7)
+# 11. WORKED PIPELINE -- Multi-Agent DevOps (not in the paper)
 # =========================================================================
-section("11. Case Study II -- Multi-Agent DevOps Pipeline (S7)")
+section("11. Worked example -- Multi-Agent DevOps (not in the paper)")
 
 cs2_user = Principal("user:devops-lead", ExecutionRole.AS_USER, Scope(
     resources=frozenset({"infra:terraform", "infra:cloud-api",
@@ -663,7 +661,7 @@ pdp11 = PolicyDecisionPoint(
 
 # Planner plans — admitted
 budget11a = BudgetState(spec=cs2_spec)
-checker11a = CompositionChecker(restrictions=frozenset())
+checker11a = CompositionChecker(restrictions=cs2_plan_env.effective_scope.composition_restrictions)
 a_plan = ProposedAction(
     action_type="plan", target_resource="infra:terraform",
     parameters={"config": "main.tf"}, actor_principal_id="agent:planner",
@@ -691,9 +689,10 @@ store11.issue(
     token_id="deploy-tok", action_type="deploy", target_resource="infra:deploy",
     parameters=deploy_params, scope_snapshot={}, approver_id="user:devops-lead",
     policy_version="1.0", task_session_id="cs2-session",
+    actor_chain=actor_chain(cs2_deploy_env, "agent:deployer"), history_position=0,
 )
 budget11b = BudgetState(spec=cs2_spec)
-checker11b = CompositionChecker(restrictions=frozenset())
+checker11b = CompositionChecker(restrictions=cs2_deploy_env.effective_scope.composition_restrictions)
 a_deploy = ProposedAction(
     action_type="deploy", target_resource="infra:deploy",
     parameters=deploy_params, actor_principal_id="agent:deployer",
@@ -712,9 +711,10 @@ print(f"  Evidence trail: {len(sink11.packages)} packages committed")
 
 
 # =========================================================================
-# 12. WORKED EXAMPLE -- Appendix A.6
+# 12. WORKED EXAMPLE -- composition and intent on one task (not in the paper;
+#     the paper's worked example in Section 4.4 computes blast radii along a chain)
 # =========================================================================
-section("12. Worked Example -- Appendix A.6")
+section("12. Worked example -- composition and intent (not in the paper)")
 
 print("  Scenario: HR agent reads compensation data and sends summary to HR team.")
 print("  Composition restriction: (read_confidential, external_send) in X")

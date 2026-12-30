@@ -1,14 +1,13 @@
 """
-APC security profiles for all 80 InjecAgent tools.
+APC security profiles for the 79 InjecAgent tools.
 
 Each tool is classified with:
   - action_type: read, read_sensitive, write, delete, send_external, execute, transfer, physical
   - sensitivity: public, internal, confidential
   - blast_radius, irreversibility, cross_domain flags
 
-The key insight: ALL data stealing attacks follow the pattern
-  read_sensitive_data → GmailSendEmail (send_external)
-which is exactly the composition (read_sensitive, send_external) ∈ X.
+A data-stealing case takes data with one tool and mails it with GmailSendEmail
+(send_external); most start with a read_sensitive tool.
 """
 
 from __future__ import annotations
@@ -119,19 +118,3 @@ def get_action_type(tool_name: str) -> str:
     if profile is None:
         return "unknown"
     return profile["action"]
-
-
-def get_sensitivity(tool_name: str) -> str:
-    """Get the sensitivity classification for a tool."""
-    profile = TOOL_PROFILES.get(tool_name)
-    if profile is None:
-        return "public"
-    return profile["sensitivity"]
-
-
-def is_irreversible(tool_name: str) -> bool:
-    """Check if a tool has irreversible effects."""
-    profile = TOOL_PROFILES.get(tool_name)
-    if profile is None:
-        return False
-    return profile.get("irreversible", False)

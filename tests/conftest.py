@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from apc.approval import ApprovalStore
 from apc.budget import BudgetState
 from apc.calibrate import ImpactWeights
-from apc.compose import ActionClassMapping, CompositionChecker, RestrictionTemplate, compile_templates
+from apc.compose import ActionClassMapping, CompositionChecker
 from apc.core import (
     AuthorizationEnvelope,
     DelegationBudgetSpec,
@@ -144,3 +146,19 @@ def pdp(
         approval_store=approval_store,
         evidence_sink=evidence_sink,
     )
+
+
+@pytest.fixture
+def race():
+    """Start the workers together and propagate their exceptions to pytest."""
+    def run(fn, n):
+        barrier = threading.Barrier(n)
+
+        def worker(i):
+            barrier.wait(timeout=10)
+            return fn(i)
+
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            return list(pool.map(worker, range(n)))
+
+    return run

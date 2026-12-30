@@ -1,4 +1,4 @@
-"""Verify the exfiltration example from the README actually runs."""
+"""A minimal read-then-send exfiltration is stopped by composition closure."""
 
 import time
 

@@ -1,4 +1,4 @@
-"""Tests for apc_pdp — Policy Decision Point (admissibility predicate)."""
+"""Tests for apc.pdp — Policy Decision Point (admissibility predicate)."""
 
 import time
 
@@ -214,6 +214,7 @@ class TestAdmissibilityPredicate:
             approver_id="user:admin",
             policy_version="1.0",
             task_session_id="session-pdp",
+            actor_chain=("user:bob",), history_position=0,
         )
 
         action = ProposedAction(
@@ -298,8 +299,8 @@ class TestAdmissibilityPredicate:
     def test_deny_evidence_commit_failure_post_admission(self):
         """C5: if evidence commit fails after admission, action is denied.
 
-        Paper §5 C5: 'Implementations SHOULD treat evidence commit failure
-        as an execution failure requiring rollback or compensating control.'
+        Section 5.3, C5: the action is denied if the sink is unreachable
+        or if the commit fails.
         """
         sink = EvidenceSink()
         principal = Principal(

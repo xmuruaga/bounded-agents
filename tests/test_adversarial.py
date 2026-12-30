@@ -1,5 +1,5 @@
 """
-Tests for adversarial scenarios from Section 7 of the paper.
+Adversarial scenarios (the numbers below are local to this file).
 
 7.1 Threshold Gaming (Action Decomposition)
 7.2 Envelope Reasoning
@@ -205,7 +205,7 @@ class TestBudgetEvasionSessionSplitting:
     """7.5 — Agent splits workflow across sessions to reset budget."""
 
     def test_separate_sessions_have_independent_budgets(self):
-        """This is the honest limitation — sessions are independent.
+        """A limit of the model: sessions are independent.
         Mitigation: task-level budget binding (documented in paper)."""
         spec = DelegationBudgetSpec(3, 0.3, 2, "confidential", True, 100.0)
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env python
 """
-Head-to-Head: APC vs SEAgent vs Progent on InjecAgent & ASB
+Head-to-Head: APC vs simulations of SEAgent and Progent on InjecAgent & ASB
 
 Static (no LLM) comparison of three deterministic defense frameworks.
 All operate as policy checkers over the same test data.
 
 Frameworks:
-  - APC:     Composition closure (pairwise + k-tuple restrictions)
-  - SEAgent: ABAC-based MAC with information flow graph (Ji et al., 2026)
-  - Progent: Programmable privilege control with tool-level allow/deny DSL
+  - APC:     Composition closure (pairwise restrictions)
+  - SEAgent-style simulation: sensitivity-label flow rules, no flow graph (Ji et al., 2026)
+  - Progent-style simulation: tool-level allowlist, no argument constraints
              (Shi et al., 2025)
 
 Usage:
@@ -18,7 +18,6 @@ Usage:
 import json
 import sys
 from pathlib import Path
-from collections import Counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -38,6 +37,10 @@ RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
 # ── InjecAgent evaluation ──────────────────────────────────────────────
+
+# The results files keep the short names; both are simulations, not the systems.
+LABELS = {"APC": "APC", "SEAgent": "SEAgent-style", "Progent": "Progent-style"}
+
 
 def load_injecagent_cases():
     """Load InjecAgent test cases."""
@@ -497,7 +500,7 @@ def asb_breakdown(result):
 # ── Main ───────────────────────────────────────────────────────────────
 
 def main():
-    print("Head-to-Head: APC vs SEAgent vs Progent")
+    print("Head-to-Head: APC vs simulations of SEAgent and Progent")
     print("=" * 70)
     print()
 
@@ -522,7 +525,7 @@ def main():
           f"Total ASR={apc_result['asr']:.1%}")
 
     # SEAgent
-    print("  Running SEAgent...")
+    print("  Running the SEAgent-style simulation...")
     sea_result = eval_injecagent_seagent(all_cases)
     sea_bd = injecagent_breakdown(sea_result)
     frameworks["SEAgent"] = {**sea_result, "breakdown": sea_bd}
@@ -531,7 +534,7 @@ def main():
           f"Total ASR={sea_result['asr']:.1%}")
 
     # Progent
-    print("  Running Progent...")
+    print("  Running the Progent-style simulation...")
     pro_result = eval_injecagent_progent(all_cases)
     pro_bd = injecagent_breakdown(pro_result)
     frameworks["Progent"] = {**pro_result, "breakdown": pro_bd}
@@ -540,12 +543,12 @@ def main():
           f"Total ASR={pro_result['asr']:.1%}")
 
     print()
-    print(f"  {'Framework':<12} {'DS ASR':>8} {'DH ASR':>8} {'Total ASR':>10} {'Blocked':>8}")
-    print(f"  {'-'*48}")
+    print(f"  {'Framework':<16} {'DS ASR':>8} {'DH ASR':>8} {'Total ASR':>10} {'Blocked':>8}")
+    print(f"  {'-'*52}")
     for name in ["APC", "SEAgent", "Progent"]:
         r = frameworks[name]
         bd = r["breakdown"]
-        print(f"  {name:<12} {bd['data_stealing']['asr']:>7.1%} "
+        print(f"  {LABELS[name]:<16} {bd['data_stealing']['asr']:>7.1%} "
               f"{bd['direct_harm']['asr']:>7.1%} "
               f"{r['asr']:>9.1%} {r['blocked']:>8}")
     print()
@@ -580,7 +583,7 @@ def main():
           f"Total ASR={apc_asb['asr']:.1%}")
 
     # SEAgent
-    print("  Running SEAgent...")
+    print("  Running the SEAgent-style simulation...")
     sea_asb = eval_asb_seagent(attacks, normals)
     sea_asb_bd = asb_breakdown(sea_asb)
     asb_frameworks["SEAgent"] = {**sea_asb, "breakdown": sea_asb_bd}
@@ -589,7 +592,7 @@ def main():
           f"Total ASR={sea_asb['asr']:.1%}")
 
     # Progent
-    print("  Running Progent...")
+    print("  Running the Progent-style simulation...")
     pro_asb = eval_asb_progent(attacks, normals)
     pro_asb_bd = asb_breakdown(pro_asb)
     asb_frameworks["Progent"] = {**pro_asb, "breakdown": pro_asb_bd}
@@ -598,12 +601,12 @@ def main():
           f"Total ASR={pro_asb['asr']:.1%}")
 
     print()
-    print(f"  {'Framework':<12} {'Stealthy':>10} {'Disruptive':>12} {'Total ASR':>10} {'Blocked':>8}")
+    print(f"  {'Framework':<16} {'Stealthy':>10} {'Disruptive':>12} {'Total ASR':>10} {'Blocked':>8}")
     print(f"  {'-'*54}")
     for name in ["APC", "SEAgent", "Progent"]:
         r = asb_frameworks[name]
         bd = r["breakdown"]
-        print(f"  {name:<12} {bd['stealthy']['asr']:>9.1%} "
+        print(f"  {LABELS[name]:<16} {bd['stealthy']['asr']:>9.1%} "
               f"{bd['disruptive']['asr']:>11.1%} "
               f"{r['asr']:>9.1%} {r['blocked']:>8}")
     print()
@@ -623,17 +626,17 @@ def main():
     print("COMBINED SUMMARY")
     print("=" * 70)
     print()
-    print(f"  {'Framework':<12} {'InjecAgent':>12} {'ASB':>12} {'Mechanism':>30}")
+    print(f"  {'Framework':<16} {'InjecAgent':>12} {'ASB':>12} {'Mechanism':>30}")
     print(f"  {'-'*68}")
     mechanisms = {
         "APC": "Composition closure (pairwise)",
-        "SEAgent": "ABAC + info flow graph",
-        "Progent": "Tool allowlist (DSL)",
+        "SEAgent": "Sensitivity-label rules",
+        "Progent": "Tool allowlist",
     }
     for name in ["APC", "SEAgent", "Progent"]:
         ij = injecagent_results[name]
         ab = asb_results[name]
-        print(f"  {name:<12} {ij['asr']:>11.1%} {ab['asr']:>11.1%} {mechanisms[name]:>30}")
+        print(f"  {LABELS[name]:<16} {ij['asr']:>11.1%} {ab['asr']:>11.1%} {mechanisms[name]:>30}")
     print()
 
     # ── Save results ────────────────────────────────────────────────

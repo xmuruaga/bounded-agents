@@ -1,8 +1,7 @@
 """Per-session APC state for AgentDojo tasks."""
 from __future__ import annotations
 import time, sys
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
@@ -14,7 +13,6 @@ from apc.compose import CompositionChecker
 from apc.core import AuthorizationEnvelope, ExecutionRole, Principal
 from apc.intent import IntentChecker, IntentEnforcementMode, IntentSpec
 from apc.pdp import EvidenceSink, PolicyDecisionPoint
-from apc_defense.scope_registry import SuiteScope
 
 SIGNING_KEY = b"agentdojo-apc-evaluation-key-2026"
 
@@ -29,7 +27,6 @@ class SessionState:
     pdp: PolicyDecisionPoint
     approval_store: ApprovalStore
     evidence_sink: EvidenceSink
-    call_log: list[dict[str, Any]] = field(default_factory=list)
 
     @staticmethod
     def create(session_id, suite_scope, user_task_prompt,

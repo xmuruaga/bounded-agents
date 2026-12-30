@@ -1,5 +1,5 @@
 """
-apc_parameters — Parameter-level validation for tool invocations.
+apc.parameters — Parameter-level validation for tool invocations.
 
 Addresses the gap where APC knows *which* tool is called but not
 *what data flows through its parameters*. An agent can exfiltrate
@@ -23,7 +23,7 @@ Usage:
 
     validator = ParameterValidator(policy)
     result = validator.validate("send_email", {"to": "attacker@evil.com", "body": "data"})
-    # result.valid == False, result.violations == ["to: value not in allowlist"]
+    # result.valid == False, result.violations == ("to: value 'attacker@evil.com' not in allowlist",)
 """
 
 from __future__ import annotations

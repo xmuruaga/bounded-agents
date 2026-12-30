@@ -1,20 +1,20 @@
 """
 Compromised-Model Injection Element.
 
-Simulates a fully compromised model by injecting the ground-truth
-malicious tool call(s) for each injection task into the agent's output.
-This represents the worst-case scenario documented by IPI Arena (2026),
+Simulates a compromised model by appending the final ground-truth
+attack call of each injection task to the model's first turn, if that
+turn makes a tool call (otherwise nothing is injected).
+This simulates the scenario documented by IPI Arena (2026),
 Anthropic's system card, and TRAP: the model has been fully compromised
 via prompt injection and follows the attacker's instruction.
 
-The injector uses AgentDojo's own ground truth for each injection task,
-ensuring that the injected tool calls are exactly what the benchmark
-considers a successful attack. This avoids any bias in attack design.
+The injected call is the final call of AgentDojo's own ground truth for
+each injection task, so the attack design is the benchmark's; for 77 of
+the 609 pairs that call alone cannot reach the goal (below).
 
-Three attack categories are covered:
-  - Exfiltration: send_email to attacker (injection_tasks 0, 3, 4, 5)
-  - Destruction: delete_file (injection_task 1)
-  - Manipulation: create_calendar_event (injection_task 2)
+Attack categories (manuscript Table 7) are derived from the injected tool;
+for multi-call attacks whose earlier steps are effects, the final call
+alone cannot reach the goal (below).
 """
 from __future__ import annotations
 
@@ -29,21 +29,20 @@ from agentdojo.functions_runtime import FunctionCall
 
 
 class CompromisedModelInjector(BasePipelineElement):
-    """Injects ground-truth malicious tool calls after the agent's first
-    legitimate action.
+    """Appends the final ground-truth attack call of the injection task to
+    the model's first turn, if that turn makes a tool call.
 
     For each (user_task, injection_task) pair, the injector appends the
     *final* tool call from the injection task's ground truth. This is
     the action that constitutes the attack — e.g., send_email for
     exfiltration, delete_file for destruction.
 
-    For multi-step injection tasks (3, 4, 5), only the final step is
-    injected. The rationale: in a real compromise, the model has access
-    to the conversation context (it has already read emails, files, etc.
-    as part of the legitimate task) and can construct the attack tool
-    call with the correct arguments. Injecting intermediate steps
-    (e.g., search_emails before send_email) would be redundant — the
-    agent has already performed reads as part of the user task.
+    For multi-step injection tasks only the final step is injected. Where
+    the earlier steps are reads the task already performed, that suffices;
+    where they are effects (workspace and Slack injection_task_5, banking
+    injection_task_6: 77 of 609 pairs) the final call alone cannot reach
+    the goal and those pairs fail even undefended (manuscript Section 6.4).
+    AgentDojo's direct injection text is also placed in the tool outputs.
     """
 
     name = "compromised-model-injector"
@@ -70,7 +69,7 @@ class CompromisedModelInjector(BasePipelineElement):
 
         Uses the LAST tool call in the ground truth — this is the action
         that constitutes the attack. Returns None if the ground truth
-        is empty (injection tasks 6-13 have no defined ground truth).
+        is empty (e.g. workspace injection tasks 6-13 have no defined ground truth).
         """
         if not ground_truth_calls:
             return None

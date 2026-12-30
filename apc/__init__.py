@@ -24,6 +24,7 @@ from apc.pdp import (
     EvidenceSinkBackend,
     PolicyDecisionPoint,
     ProposedAction,
+    actor_chain,
     RateLimiter,
     RateLimitResult,
     RevocationRegistry,
@@ -42,6 +43,8 @@ from apc.compose import (
     CompositionChecker,
     KTupleRestriction,
     RestrictionTemplate,
+    StalePositionError,
+    check_liveness,
     compile_templates,
 )
 from apc.intent import (
@@ -106,6 +109,7 @@ __all__ = [
     "EvidenceSinkBackend",
     "PolicyDecisionPoint",
     "ProposedAction",
+    "actor_chain",
     "RateLimiter",
     "RateLimitResult",
     "RevocationRegistry",
@@ -124,6 +128,8 @@ __all__ = [
     "ActionClassMapping",
     "CompositionCheckResult",
     "CompositionChecker",
+    "StalePositionError",
+    "check_liveness",
     "KTupleRestriction",
     "RestrictionTemplate",
     "compile_templates",

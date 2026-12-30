@@ -1,12 +1,13 @@
 """
-apc_intent — Intent binding (Condition 6).
+apc.intent — Intent binding (Condition 6).
 
 Closes the gap between authorization (what an agent *may* do)
 and intent (what an agent *should* do for the declared task).
 
-Intent specification Ψ is attached to the Authorization Envelope
-at session initialization. Conformance is evaluated by infrastructure,
-not by the model.
+The intent specification Ψ is declared by the session initiator at session
+initialization and supplied with the session's IntentChecker; it is not signed
+in the AuthorizationEnvelope. Conformance is evaluated by infrastructure, not by
+the model.
 """
 
 from __future__ import annotations
@@ -18,18 +19,25 @@ from apc.core import glob_match as _glob_match
 
 
 class IntentEnforcementMode(Enum):
-    """Graduated enforcement modes, declared in the envelope."""
+    """Graduated enforcement modes, declared in the intent specification.
+
+    The mode is a field of IntentSpec, set by the session initiator when the
+    session is created; it is not part of the signed envelope. WARN and AUDIT
+    behave alike in the reference implementation: both admit a non-conforming
+    action and report the deviation in the C6 detail of the decision, not in
+    the evidence package.
+    """
 
     STRICT = "strict"   # non-conformance → deny
-    WARN = "warn"       # non-conformance → admit + elevated logging
-    AUDIT = "audit"     # non-conformance → admit + deviation flag
+    WARN = "warn"       # non-conformance → admit; deviation in the C6 detail
+    AUDIT = "audit"     # same as WARN in the reference implementation
 
 
 @dataclass(frozen=True)
 class IntentSpec:
     """Structured intent declaration Ψ.
 
-    Attached to the Authorization Envelope at session initialization.
+    Declared by the session initiator; supplied with the IntentChecker, not signed in the envelope.
     Not modifiable by the agent.
 
     Intent can be specified at two granularity levels:
@@ -129,9 +137,9 @@ class IntentChecker:
     def check(self, action_type: str, target_resource: str) -> IntentCheckResult:
         """Evaluate intent conformance for a proposed action.
 
-        If no intent spec is present, Condition 6 is trivially satisfied
-        (Rule 9: "If no intent specification is present, Condition 6
-        is trivially satisfied").
+        If no intent spec is present, Condition 6 is trivially satisfied,
+        and admissibility rests on Conditions 1 to 5
+        (Section 5.3, C6).
 
         Evaluation order:
         1. Negative constraints (strongest signal — always checked)
@@ -198,3 +206,25 @@ class IntentChecker:
             deviations=tuple(deviations),
         )
 
+
+
+def check_containment(spec: IntentSpec, scope) -> list[str]:
+    """What an intent specification permits beyond a scope (empty if contained).
+
+    Intent never widens R or A (Proposition 4.9) when its
+    resources and action types lie within the session's scope. Run this when a
+    session is created and refuse the session if anything is reported. A
+    resource pattern is contained when some scope pattern matches it as a
+    string ("docs:hr/*" within "docs:*"); an empty component of the intent
+    leaves that dimension to the scope and is not reported.
+    """
+    problems: list[str] = []
+    actions = set(spec.permitted_action_sequences) | {a for a, _ in spec.action_resource_map}
+    for action in sorted(actions - set(scope.actions)):
+        problems.append(f"action type {action} is not in the scope")
+    patterns = list(spec.permitted_resource_patterns)
+    patterns += [p for _, ps in spec.action_resource_map for p in ps]
+    for pattern in patterns:
+        if not any(_glob_match(s, pattern) for s in scope.resources):
+            problems.append(f"resource pattern {pattern} is not covered by the scope")
+    return problems

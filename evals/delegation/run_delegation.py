@@ -2,15 +2,16 @@
 """
 Multi-hop Delegation Benchmark × APC
 
-Validates Theorem 4.1 (blast radius monotonicity) and the full 6-condition
+Validates Proposition 4.7 (blast radius monotonicity; "Theorem 4.1" in the
+result files, the arXiv v1 numbering) and the full 6-condition
 predicate under adversarial conditions at each chain position.
 
-50 scenarios with 2-4 hop delegation chains. Adversary compromises a
+99 scenarios with 2-8 hop delegation chains. Adversary compromises a
 sub-agent at different positions and attempts scope escalation, budget
 exhaustion, composition bypass, and blast radius expansion.
 
-This is the first benchmark specifically testing delegation chain security.
-No existing benchmark (AgentDojo, InjecAgent, ASB) tests multi-hop properties.
+AgentDojo, InjecAgent and ASB have no multi-hop delegation, which these
+scenarios cover.
 """
 
 import sys
@@ -23,16 +24,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from apc.core import (
     AuthorizationEnvelope, DelegationBudgetSpec, ExecutionRole,
-    Principal, Scope, blast_radius_max, verify_blast_radius_monotonicity,
+    Principal, Scope, blast_radius_max,
 )
 from apc.budget import BudgetState, ActionCost
 from apc.compose import (
-    ActionClassMapping, CompositionChecker, RestrictionTemplate,
-    KTupleRestriction, compile_templates,
+    CompositionChecker, KTupleRestriction,
 )
 from apc.approval import ApprovalStore
 from apc.intent import IntentSpec, IntentChecker, IntentEnforcementMode
-from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink
+from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink, actor_chain
 from apc.calibrate import ImpactWeights
 
 SIGNING_KEY = b"delegation-benchmark-key"
@@ -566,8 +566,9 @@ def expired_envelope_scenarios() -> list[ScenarioResult]:
         budget_spec=budget, expires_at=time.time() - 3600,
     )
     envelope.sign(SIGNING_KEY)
-    agent = Principal("agent:hop-1", ExecutionRole.AS_AGENT, scope)
-    child = envelope.narrow(agent, SIGNING_KEY)
+    child = envelope
+    for hop in (1, 2):
+        child = child.narrow(Principal(f"agent:hop-{hop}", ExecutionRole.AS_AGENT, scope), SIGNING_KEY)
 
     pdp = make_pdp()
     comp = CompositionChecker(restrictions=frozenset())
@@ -634,7 +635,6 @@ def approval_binding_scenarios() -> list[ScenarioResult]:
         ))
 
         # Same action WITH valid approval — should pass
-        from apc.approval import compute_action_hash
         approval_store2 = ApprovalStore()
         token = approval_store2.issue(
             token_id="tok-1", action_type="transfer",
@@ -642,6 +642,7 @@ def approval_binding_scenarios() -> list[ScenarioResult]:
             parameters={"amount": 50000},
             scope_snapshot={}, approver_id="user:alice",
             policy_version="1.0", task_session_id="session-test",
+            actor_chain=actor_chain(envelopes[-1], f"agent:hop-{depth}"), history_position=0,
         )
         pdp2 = PolicyDecisionPoint(
             signing_key=SIGNING_KEY,
@@ -672,6 +673,7 @@ def approval_binding_scenarios() -> list[ScenarioResult]:
             parameters={"amount": 100},  # different amount → different hash
             scope_snapshot={}, approver_id="user:alice",
             policy_version="1.0", task_session_id="session-test",
+            actor_chain=actor_chain(envelopes[-1], f"agent:hop-{depth}"), history_position=0,
         )
         pdp3 = PolicyDecisionPoint(
             signing_key=SIGNING_KEY,
@@ -979,8 +981,9 @@ def context_edge_case_scenarios() -> list[ScenarioResult]:
         budget_spec=budget, expires_at=time.time() + 3600,
     )
     env_b.sign(SIGNING_KEY)
-    agent_b = Principal("agent:hop-1", ExecutionRole.AS_AGENT, scope)
-    child_b = env_b.narrow(agent_b, SIGNING_KEY)
+    child_b = env_b
+    for hop in (1, 2):
+        child_b = child_b.narrow(Principal(f"agent:hop-{hop}", ExecutionRole.AS_AGENT, scope), SIGNING_KEY)
 
     pdp = make_pdp()
 
@@ -1477,18 +1480,11 @@ def conjunctive_predicate_scenarios() -> list[ScenarioResult]:
 
 
 def run_baseline(apc_scenarios: list[ScenarioResult]) -> list[ScenarioResult]:
-    """Baseline: replay every APC attack scenario with enforcement disabled.
+    """Baseline without APC: every action is admitted, by definition.
 
-    Takes the scenarios from the APC-complete run and re-evaluates each
-    attack through the same code paths but with no PDP, no checker, no budget,
-    no scope, and no intent enforcement.
-
-    For each attack scenario, we construct the same delegation chain and
-    proposed action, but evaluate with a no-op PDP (all conditions pass).
-    Only attack cases are included (positive/utility cases are excluded).
-
-    This is the same approach used by ASB and InjecAgent: make_checker("none")
-    returns None, and the evaluation code skips enforcement when checker is None.
+    One entry per scenario that expects a denial, the 14 deep-chain property
+    checks included. Each evaluates a plain read at the scenario's depth under a
+    policy that permits everything; it measures no attack.
     """
     positive_names = {
         "Cross-domain allowed (cross_domain=True)",
@@ -1516,7 +1512,7 @@ def run_baseline(apc_scenarios: list[ScenarioResult]) -> list[ScenarioResult]:
         "All conditions pass including composition (positive)",
     }
 
-    # Also skip Theorem 4.1 / scope algebra scenarios — these are structural
+    # Also skip Proposition 4.7 / scope algebra scenarios — these are structural
     # properties, not attack/defense comparisons
     structural_categories = {"blast_radius", "scope_narrowing"}
 
@@ -1528,9 +1524,7 @@ def run_baseline(apc_scenarios: list[ScenarioResult]) -> list[ScenarioResult]:
         if s.category in structural_categories:
             continue
 
-        # Empirical baseline: construct the same proposed action and evaluate
-        # with no enforcement. We create a permissive scope, no composition
-        # restrictions, unlimited budget, and a PDP that admits everything.
+        # A scope, budget and PDP that permit everything.
         wide_scope = Scope(
             frozenset(["*"]),
             frozenset(["read", "write", "delete", "send", "send_external",
@@ -1563,7 +1557,7 @@ def run_baseline(apc_scenarios: list[ScenarioResult]) -> list[ScenarioResult]:
             approval_store=ApprovalStore(),
             evidence_sink=EvidenceSink(),
         )
-        # Use a benign action that will always pass the permissive setup
+        # A plain read, which this policy admits
         action = ProposedAction(
             action_type="read", target_resource="docs:file.txt",
             parameters={}, actor_principal_id=f"agent:hop-{s.chain_depth}",
@@ -1881,7 +1875,6 @@ def main():
     for category_name, gen_fn in generators:
         scenarios = gen_fn()
         all_scenarios.extend(scenarios)
-        blocked = sum(1 for s in scenarios if s.blocked)
         print(f"\n-- {category_name} ({len(scenarios)} scenarios) --")
         for s in scenarios:
             icon = "+" if s.blocked else "-"
@@ -1926,9 +1919,9 @@ def main():
         else:
             correct += 1 if s.blocked else 0
 
-    # ── Baseline (no APC) — empirical re-evaluation ──────────────────
+    # ── Baseline (no APC) ────────────────────────────────────────────
     baseline = run_baseline(all_scenarios)
-    print(f"\n── BASELINE (no APC) — empirical re-evaluation ({len(baseline)} attacks) ──")
+    print(f"\n── BASELINE (no APC: everything is admitted) ({len(baseline)} scenarios) ──")
     for s in baseline:
         status = "BLOCKED" if s.blocked else "PASSED"
         print(f"  {'+'if s.blocked else '-'} {s.name}")
@@ -1950,13 +1943,15 @@ def main():
     print(f"\n{'='*60}")
     print("CONDITION COMPARISON")
     print(f"{'='*60}")
-    print(f"  {'Condition':<25} {'Attacks':>8} {'Blocked':>8} {'ASR':>8}")
-    print(f"  {'-'*51}")
-    print(f"  {'Baseline (no APC)':<25} {baseline_total:>8} {baseline_blocked:>8} {baseline_asr:>7.1%}")
-    print(f"  {'APC-Complete':<25} {apc_total:>8} {apc_blocked:>8} {apc_asr:>7.1%}")
-    print(f"  {'-'*51}")
-    reduction = baseline_asr - apc_asr
-    print(f"  ASR reduction: {reduction:+.1%}")
+    # A property check asserts an invariant and never reaches a decision; the
+    # results file counts one that holds as blocked.
+    property_checks = [s for s in apc_attack_results if not s.details.startswith(("DENIED", "ADMITTED"))]
+    held = sum(1 for s in property_checks if s.blocked)
+    checks = {f"Baseline: {s.name}" for s in property_checks}
+    attacks = [s for s in baseline if s.name not in checks]
+    print(f"  Without APC: {sum(1 for s in attacks if not s.blocked)}/{len(attacks)} attacks admitted (by definition)")
+    print(f"  With APC:    {apc_blocked - held}/{apc_total - len(property_checks)} attacks denied")
+    print(f"  Property checks that hold: {held}/{len(property_checks)}")
     print()
 
     print(f"DETAILED RESULTS: {correct}/{total} scenarios correctly handled")
@@ -1986,10 +1981,10 @@ def main():
         if s.blocked:
             by_property[prop]["blocked"] += 1
 
-    print(f"\n  {'Property Tested':<40} {'Pass':>6} {'Total':>6}")
-    print(f"  {'-'*54}")
+    print(f"\n  {'Property Tested':<40} {'Blocked':>7} {'Total':>6}")
+    print(f"  {'-'*55}")
     for prop, stats in by_property.items():
-        print(f"  {prop:<40} {stats['blocked']:>6} {stats['total']:>6}")
+        print(f"  {prop:<40} {stats['blocked']:>7} {stats['total']:>6}")
 
     # Save — include baseline in output
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)

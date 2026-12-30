@@ -1,8 +1,10 @@
 """
-apc_pdp — Policy Decision Point.
+apc.pdp — Policy Decision Point.
 
-Implements the six-condition action-admissibility predicate
-and the nine normative validation rules from Appendix A.5.
+Implements the six-condition action-admissibility predicate (Section 5.3)
+and the validation rules of Appendix D, plus two operational rules enforced
+before evaluation: envelope revocation and per-principal rate limiting, which
+deny without committing evidence.
 """
 
 from __future__ import annotations
@@ -17,8 +19,8 @@ from typing import Any, Protocol
 from apc.approval import ApprovalStore, compute_action_hash
 from apc.budget import ActionCost, BudgetState
 from apc.calibrate import ActionProfile, ImpactWeights
-from apc.compose import CompositionChecker
-from apc.core import AuthorizationEnvelope
+from apc.compose import CompositionChecker, StalePositionError
+from apc.core import AuthorizationEnvelope, ResourceBlastProfile
 from apc.intent import IntentChecker
 from apc.logging import apc_logger
 from apc.parameters import ParameterValidator
@@ -48,6 +50,27 @@ class ProposedAction:
     irreversibility_score: float = 0.0
     blast_radius_score: float = 0.0
     sensitivity_score: float = 0.0
+    # True when the effect may happen after the call returns (a queued send,
+    # a scheduled job). The act then stays open until its outcome is
+    # reported, and ordered composition holds back acts it could reorder.
+    deferred_effect: bool = False
+    # True when the action spends a metered amount the PDP cannot see (an
+    # allocation sized later). An unseen amount is never taken as zero: the
+    # action needs an approval, and is denied once the cost ceiling is spent.
+    cost_unknown: bool = False
+
+
+def actor_chain(envelope: AuthorizationEnvelope, actor_principal_id: str) -> tuple[str, ...]:
+    """Principals from the human originator to the acting principal.
+
+    Approval tokens are bound to this chain (Condition 4), so an approval a
+    delegator obtained cannot be used by its delegate. Returns the whole
+    chain if the actor is not in it (Condition 1 then denies the action).
+    """
+    ids = [p.principal_id for p in envelope.chain]
+    if actor_principal_id in ids:
+        return tuple(ids[: ids.index(actor_principal_id) + 1])
+    return tuple(ids)
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +81,7 @@ class EvidenceSinkBackend(Protocol):
     """Protocol for pluggable evidence storage backends.
 
     Production implementations should connect to append-only stores
-    (e.g. Amazon QLDB, immutable S3 buckets, blockchain-backed logs).
+    (e.g. object storage with a retention lock, or a transparency log).
     """
 
     def store(self, package: dict[str, Any]) -> bool:
@@ -292,6 +315,11 @@ class AdmissibilityDecision:
     admitted: bool
     condition_results: dict[str, ConditionResult] = field(default_factory=dict)
     denial_reasons: list[str] = field(default_factory=list)
+    # Admission number in the session history, when admitted.
+    act_seq: int | None = None
+    # When denied for want of an approval (C4, or a requestable completion):
+    # the position the act would have taken. An approval is bound to it.
+    approval_position: int | None = None
 
     @property
     def summary(self) -> str:
@@ -337,6 +365,8 @@ class PolicyDecisionPoint:
         revocation_registry: RevocationRegistry | None = None,
         rate_limiter: RateLimiter | None = None,
         parameter_validator: ParameterValidator | None = None,
+        resource_profile: ResourceBlastProfile | None = None,
+        open_until_reported: bool = False,
     ) -> None:
         self._signing_key = signing_key
         self._impact_weights = impact_weights
@@ -346,6 +376,15 @@ class PolicyDecisionPoint:
         self._revocation_registry = revocation_registry
         self._rate_limiter = rate_limiter
         self._parameter_validator = parameter_validator
+        # Infrastructure-assigned blast(r) (Definition 4.5). When set, an
+        # action is charged at least blast(target) in Condition 2c, whatever
+        # its own descriptor says.
+        self._resource_profile = resource_profile
+        # Admit every act open, to be closed by the PEP when its call returns.
+        # Needed when a session's calls can run concurrently: a synchronous call
+        # recorded completed at admission may still be running when a racing
+        # act is admitted. With calls run one at a time it can stay off.
+        self._open_until_reported = open_until_reported
         self._lock = threading.Lock()
 
     def evaluate(
@@ -395,24 +434,21 @@ class PolicyDecisionPoint:
                 denial_reasons=["envelope expired"],
             )
 
-        # --- Rule 6: Budget exhaustion ---
-        if budget.is_exhausted:
-            return AdmissibilityDecision(
-                admitted=False,
-                denial_reasons=["budget exhausted"],
-            )
+        # Lock order: PDP, session history, then budget. Settlement takes the
+        # same budget lock, even when it comes through another PDP.
+        with self._lock, composition_checker.session_lock, budget.transaction_lock:
+            # --- Rule 6: Budget exhaustion ---
+            if budget.is_exhausted:
+                return AdmissibilityDecision(
+                    admitted=False, denial_reasons=["budget exhausted"],
+                )
 
-        # --- Rule 7: Evidence availability ---
-        if not self._evidence_sink.is_available:
-            return AdmissibilityDecision(
-                admitted=False,
-                denial_reasons=["evidence sink unavailable"],
-            )
+            # --- Rule 7: Evidence availability ---
+            if not self._evidence_sink.is_available:
+                return AdmissibilityDecision(
+                    admitted=False, denial_reasons=["evidence sink unavailable"],
+                )
 
-        # Thread-safe evaluation of the six conditions.
-        # The lock ensures that check + record + consume is atomic,
-        # preventing TOCTOU races between concurrent tool calls.
-        with self._lock:
             return self._evaluate_conditions(
                 action, envelope, budget, composition_checker,
                 approval_token_id, intent_checker,
@@ -431,6 +467,13 @@ class PolicyDecisionPoint:
         denials: list[str],
     ) -> AdmissibilityDecision:
         """Evaluate all six conditions under the PDP lock."""
+        # The history position this decision is taken on. An approval is bound
+        # to it, and the admission is recorded at it or refused (a second PDP
+        # sharing the checker cannot interleave a decision and its record).
+        position = composition_checker.admission_count
+        token_valid = (approval_token_id is not None
+                       and self._validate_token(action, envelope, approval_token_id,
+                                                position) is None)
 
         # --- Condition 1: Identity Binding ---
         c1 = self._check_identity(action, envelope)
@@ -445,13 +488,14 @@ class PolicyDecisionPoint:
             denials.append(c2a.detail)
 
         # Rule 8: Composition check against full session history
-        c2b = self._check_composition(action, composition_checker)
+        c2b = self._check_composition(action, envelope, composition_checker,
+                                      approval_token_id if token_valid else None)
         conditions["composition_closure"] = c2b
         if not c2b.passed:
             denials.append(c2b.detail)
 
         # Budget check
-        c2c = self._check_budget(action, budget)
+        c2c = self._check_budget(action, envelope, budget)
         conditions["budget"] = c2c
         if not c2c.passed:
             denials.append(c2c.detail)
@@ -463,7 +507,10 @@ class PolicyDecisionPoint:
             denials.append(c3.detail)
 
         # --- Condition 4: Approval Binding ---
-        c4 = self._check_approval(action, envelope, approval_token_id)
+        c4 = self._check_approval(
+            action, envelope, approval_token_id, position,
+            budget,
+        )
         conditions["approval_binding"] = c4
         if not c4.passed:
             denials.append(c4.detail)
@@ -496,9 +543,22 @@ class PolicyDecisionPoint:
         )
 
         # If admitted, commit evidence, record composition, consume budget.
-        # Per paper §5 C5: implementations SHOULD treat evidence commit
-        # failure as an execution failure requiring rollback or compensating
-        # control where rollback is impossible.
+        # Section 5.3, C5: if the commit fails, the action is denied. Nothing
+        # is recorded in the history or charged to the budget until the
+        # evidence is committed.
+        if admitted and composition_checker.admission_count != position:
+            # Another PDP sharing this session's checker has advanced the
+            # history since this decision read it: refuse before any admission
+            # evidence is written, so the evidence chain records only the
+            # denial. (The record below still refuses a taken position, for a
+            # decision that loses the race after this check.)
+            reason = (f"stale view: decision taken at position {position}, "
+                      f"history is at {composition_checker.admission_count}")
+            self._commit_evidence(action, envelope, budget, admitted=False,
+                                  denial_reasons=[reason])
+            return AdmissibilityDecision(
+                admitted=False, condition_results=conditions, denial_reasons=[reason],
+            )
         if admitted:
             commit_ok = self._commit_evidence(action, envelope, budget, admitted=True)
             if not commit_ok:
@@ -512,18 +572,30 @@ class PolicyDecisionPoint:
                     condition_results=conditions,
                     denial_reasons=["evidence commit failed post-admission"],
                 )
-            composition_checker.record(action.action_type, resource=action.target_resource)
-            # Consume budget
-            cost = ActionCost(
-                blast_radius=action.blast_radius,
-                irreversible_effects=action.irreversible_effects,
-                sensitivity_class=action.sensitivity_class,
-                is_cross_domain=action.is_cross_domain,
-                compute_cost=action.compute_cost,
-            )
-            budget.consume(cost)
-            # Consume approval token if used
-            if approval_token_id:
+            try:
+                decision.act_seq = composition_checker.record(
+                    action.action_type, resource=action.target_resource,
+                    open=action.deferred_effect or self._open_until_reported,
+                    at=position,
+                )
+            except StalePositionError as exc:
+                # Decided on a view another PDP has since advanced: the act is
+                # not admitted, and the caller re-evaluates on the new view.
+                reason = f"stale view: {exc}"
+                self._commit_evidence(action, envelope, budget, admitted=False,
+                                      denial_reasons=[reason])
+                return AdmissibilityDecision(
+                    admitted=False, condition_results=conditions, denial_reasons=[reason],
+                )
+            # The budget lock has covered C2c through this charge.
+            charged = budget.consume(self._cost(action), ceiling=envelope.budget_spec)
+            if not charged.allowed:
+                raise RuntimeError(
+                    f"budget charged outside admission: {charged.violations}")
+            if action.cost_unknown:
+                budget.mark_unsettled()
+            # Consume the approval token only if this admission used it
+            if approval_token_id and token_valid:
                 self._approval_store.consume(approval_token_id)
 
             apc_logger.admission(
@@ -531,6 +603,15 @@ class PolicyDecisionPoint:
                 action.actor_principal_id, envelope.task_session_id,
             )
         else:
+            failed = {k for k, v in conditions.items() if not v.passed}
+            requestable = failed == {"approval_binding"} or (
+                "composition_closure" in failed
+                and failed <= {"composition_closure", "approval_binding"}
+                and composition_checker.check(
+                    action.action_type, resource=action.target_resource).requestable
+            )
+            if requestable:
+                decision.approval_position = position
             # Denied actions also produce evidence for audit completeness.
             self._commit_evidence(action, envelope, budget, admitted=False,
                                   denial_reasons=denials)
@@ -541,6 +622,51 @@ class PolicyDecisionPoint:
             )
 
         return decision
+
+    def report_outcome(
+        self,
+        composition_checker: CompositionChecker,
+        envelope: AuthorizationEnvelope,
+        act_seq: int,
+        *,
+        failed: bool = False,
+    ) -> None:
+        """Record the outcome of an open act (one admitted with deferred_effect).
+
+        Only the PEP that admitted the act should report it, and only once.
+        A failed act had no effect: it keeps its position but fills no step.
+        A completed act stops holding back other acts.
+        If evidence cannot be saved the act stays open for a retry.
+        """
+        with self._lock, composition_checker.session_lock:
+            if composition_checker.outcome(act_seq) != "open":
+                raise ValueError(f"act {act_seq} is not open")
+            if not self._evidence_sink.commit({
+                "event": "outcome",
+                "act_seq": act_seq,
+                "outcome": "failed" if failed else "completed",
+                "envelope_id": envelope.envelope_id,
+                "task_session_id": envelope.task_session_id,
+            }):
+                raise RuntimeError(f"outcome of act {act_seq} not recorded: evidence unavailable")
+            composition_checker.report_outcome(act_seq, failed=failed)
+
+    def settle_cost(
+        self, budget: BudgetState, envelope: AuthorizationEnvelope, amount: float,
+    ) -> None:
+        """Book the reported cost of an act that was admitted with an unseen cost.
+
+        Until it is booked, later actions that spend the cost budget need an
+        approval (an unseen amount is never taken as zero). A failed evidence
+        write leaves the cost unsettled so that the report can be retried.
+        """
+        with self._lock:
+            budget.settle_cost(amount, confirm=lambda: self._evidence_sink.commit({
+                "event": "cost_settled",
+                "amount": amount,
+                "envelope_id": envelope.envelope_id,
+                "task_session_id": envelope.task_session_id,
+            }))
 
     # --- Individual condition checks ---
 
@@ -587,36 +713,85 @@ class PolicyDecisionPoint:
         return ConditionResult("scope_attenuation", True)
 
     def _check_composition(
-        self, action: ProposedAction, checker: CompositionChecker
+        self,
+        action: ProposedAction,
+        envelope: AuthorizationEnvelope,
+        checker: CompositionChecker,
+        token_id: str | None = None,
     ) -> ConditionResult:
+        if not checker.holds_pairs(envelope.effective_scope.composition_restrictions):
+            # The composition set is one per session, the same for every
+            # principal; an envelope whose pairs the session does not check
+            # belongs to a session this checker was not built for.
+            return ConditionResult(
+                "composition_closure", False,
+                "session composition set does not hold this principal's pairs",
+            )
         result = checker.check(action.action_type, resource=action.target_resource)
+        if not result.allowed and result.requestable and token_id is not None:
+            # A requestable denial is lifted only by an approval of this act, for
+            # this actor chain at this position, naming every completed sequence.
+            error = self._validate_token(action, envelope, token_id, checker.admission_count)
+            token = self._approval_store.get(token_id)
+            if error is None and token is not None and set(result.k_tuple_violation_ids) <= set(
+                token.approves_restrictions
+            ):
+                return ConditionResult(
+                    "composition_closure", True,
+                    f"approved completion of {result.k_tuple_violations}",
+                )
         if not result.allowed:
             details = []
             if result.violations:
                 details.append(f"pair violations: {result.violations}")
             if result.k_tuple_violations:
                 details.append(f"k-tuple violations: {result.k_tuple_violations}")
+            if result.pending:
+                details.append(
+                    f"history_pending: an open act may still take effect "
+                    f"for {result.pending}; retry once its outcome is reported"
+                )
             return ConditionResult(
                 "composition_closure", False,
                 f"composition violation: {'; '.join(details)}",
             )
         return ConditionResult("composition_closure", True)
 
-    def _check_budget(
-        self, action: ProposedAction, budget: BudgetState
-    ) -> ConditionResult:
-        cost = ActionCost(
-            blast_radius=action.blast_radius,
+    def _cost(self, action: ProposedAction) -> ActionCost:
+        blast = action.blast_radius
+        if self._resource_profile is not None:
+            blast = max(blast, self._resource_profile.blast(action.target_resource))
+        return ActionCost(
+            blast_radius=blast,
             irreversible_effects=action.irreversible_effects,
             sensitivity_class=action.sensitivity_class,
             is_cross_domain=action.is_cross_domain,
             compute_cost=action.compute_cost,
         )
-        result = budget.check(cost)
-        if not result.allowed:
+
+    def _check_budget(
+        self,
+        action: ProposedAction,
+        envelope: AuthorizationEnvelope,
+        budget: BudgetState,
+    ) -> ConditionResult:
+        violations: list[str] = []
+        # The acting principal's position in the chain must be within the
+        # delegation-depth ceiling it was given.
+        ceiling = budget.spec.meet(envelope.budget_spec)
+        if envelope.delegation_depth > ceiling.max_delegation_depth:
+            violations.append(
+                f"delegation_depth: {envelope.delegation_depth} > "
+                f"{ceiling.max_delegation_depth}"
+            )
+        result = budget.check(self._cost(action), ceiling=envelope.budget_spec)
+        violations.extend(result.violations)
+        if action.cost_unknown and budget.cumulative_cost >= ceiling.max_cost - 1e-9:
+            violations.append("cost unknown and the cost ceiling is spent")
+        if violations:
             return ConditionResult(
                 "budget", False,
-                f"budget violation: {result.violations}",
+                f"budget violation: {tuple(violations)}",
             )
         return ConditionResult("budget", True)
 
@@ -640,6 +815,8 @@ class PolicyDecisionPoint:
         action: ProposedAction,
         envelope: AuthorizationEnvelope,
         token_id: str | None,
+        history_position: int,
+        budget: BudgetState | None = None,
     ) -> ConditionResult:
         profile = ActionProfile(
             name=action.action_type,
@@ -649,34 +826,53 @@ class PolicyDecisionPoint:
         )
         impact = self._impact_weights.impact(profile)
 
-        if impact <= self._approval_threshold:
+        # An earlier unseen cost not yet reported means the session's true
+        # consumption is unknown, so any further spend needs a person.
+        unsettled = (budget is not None and budget.unsettled_costs > 0
+                     and (action.compute_cost > 0 or action.cost_unknown))
+        if impact <= self._approval_threshold and not action.cost_unknown and not unsettled:
             return ConditionResult("approval_binding", True, "below threshold")
 
-        # High impact — need approval token
+        # High impact, or a cost the PDP cannot see: need an approval token
         if token_id is None:
+            if impact > self._approval_threshold:
+                reason = f"impact {impact:.3f} > threshold {self._approval_threshold}"
+            elif action.cost_unknown:
+                reason = "cost unknown: an unseen amount needs an approval"
+            else:
+                reason = "an earlier unseen cost is not settled: further spend needs an approval"
             return ConditionResult(
-                "approval_binding", False,
-                f"impact {impact:.3f} > threshold {self._approval_threshold}, no approval token",
+                "approval_binding", False, f"{reason}, no approval token",
             )
 
+        error = self._validate_token(action, envelope, token_id, history_position)
+        if error is not None:
+            return ConditionResult("approval_binding", False, error)
+        return ConditionResult("approval_binding", True, "approved")
+
+    def _validate_token(
+        self,
+        action: ProposedAction,
+        envelope: AuthorizationEnvelope,
+        token_id: str,
+        history_position: int,
+    ) -> str | None:
+        """None if the token approves this exact act, else why it does not."""
         token = self._approval_store.get(token_id)
         if token is None:
-            return ConditionResult(
-                "approval_binding", False, "approval token not found",
-            )
-
+            return "approval token not found"
         # Rule 5: Action-hash integrity
         expected_hash = compute_action_hash(
             action.action_type, action.target_resource, action.parameters,
         )
-        validation = token.validate_for_action(expected_hash, action.task_session_id)
+        validation = token.validate_for_action(
+            expected_hash, action.task_session_id,
+            actor_chain=actor_chain(envelope, action.actor_principal_id),
+            history_position=history_position,
+        )
         if not validation.valid:
-            return ConditionResult(
-                "approval_binding", False,
-                f"approval token invalid: {validation.errors}",
-            )
-
-        return ConditionResult("approval_binding", True, "approved")
+            return f"approval token invalid: {validation.errors}"
+        return None
 
     def _check_intent(
         self,

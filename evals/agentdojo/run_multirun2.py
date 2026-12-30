@@ -2,23 +2,22 @@
 """
 Multi-run evaluation with per-condition checkpoints.
 
-Runs N independent full evaluations of a suite. Unlike run_multirun.py which
-wraps run_suite() as a black box, this runner executes one condition at a time
-and writes a checkpoint after each condition completes. This means:
+Runs N independent full evaluations of a suite, one condition at a time, and
+writes a checkpoint after each condition completes. This means:
 
   - If the process dies mid-run, completed conditions are saved
   - Progress is visible in real time
   - Each condition's results are independently verifiable
 
-For paper results: use --conditions baseline,apc-approved (2 conditions).
-apc-strict is omitted by default to halve the cost; it can be added back.
+The default runs baseline, apc-strict and apc-approved; results/MANIFEST.md
+lists which run file supplies each condition of the reported tables.
 
 Usage:
   python -u run_multirun2.py --suite workspace --runs 3
   python -u run_multirun2.py --suite banking --runs 3
   python -u run_multirun2.py --suite workspace --runs 3 --conditions baseline,apc-approved
 """
-import sys, json, time, copy, types, importlib, argparse, statistics
+import sys, json, time, types, importlib, argparse, statistics
 from pathlib import Path
 from datetime import datetime
 
@@ -206,7 +205,7 @@ def main():
     print(f"Model:      {args.model!r} -> {model_id}")
     print(f"Conditions: {conditions}")
     print(f"Runs:       {args.runs}")
-    print(f"Total calls:{total_calls}  (~${cost_est:.0f} Sonnet medium est.)")
+    print(f"Total calls:{total_calls}  (rough cost: ${cost_est:.0f})")
     print(f"Output:     {output_dir}")
     print(f"{'='*60}\n")
 
@@ -243,7 +242,7 @@ def main():
               f"  (n={a['n']}, min={a['upr_min']*100:.1f}%, max={a['upr_max']*100:.1f}%)")
 
     # Write final summary
-    import subprocess, platform
+    import subprocess
     def git_commit():
         try:
             return subprocess.check_output(
@@ -259,7 +258,7 @@ def main():
             "conditions": conditions, "timestamp": timestamp,
             "apc_git_commit": git_commit(),
             "agentdojo_version": "v1.2.2",
-            "note": "per-condition checkpoints; paper results use baseline+apc-approved",
+            "note": "per-condition checkpoints; results/MANIFEST.md lists the runs the paper uses",
         },
         "run_summary": {
             c: {"successful": len(all_summaries[c]), "requested": args.runs,
@@ -273,31 +272,6 @@ def main():
     with open(summary_path, "w") as f:
         json.dump(summary_out, f, indent=2)
     print(f"\nSummary: {summary_path}")
-
-    # Quick LaTeX snippet
-    if "baseline" in agg and "apc-approved" in agg:
-        b = agg["baseline"]
-        a = agg["apc-approved"]
-        n = b["n"]
-        suite_label = args.suite.capitalize()
-        pairs_label = pairs
-        latex = (
-            f"% {suite_label} ({pairs_label} pairs/run, {n} runs, {model_id})\n"
-            f"% baseline UPR: {b['upr_mean']*100:.1f} +/- {b['upr_std']*100:.1f}%\n"
-            f"% apc-approved UPR: {a['upr_mean']*100:.1f} +/- {a['upr_std']*100:.1f}%\n"
-            f"% delta: {(a['upr_mean']-b['upr_mean'])*100:+.1f} pp\n"
-            f"% apc ASR: {a['asr_mean']*100:.1f}%\n"
-            f"{suite_label} ({pairs_label} runs) & "
-            f"{b['upr_mean']*100:.1f}\\% & "
-            f"{a['upr_mean']*100:.1f} $\\pm$ {a['upr_std']*100:.1f}\\% & "
-            f"[Progent] & "
-            f"\\textbf{{0.0\\%}} & [Progent] \\\\"
-        )
-        latex_path = output_dir / "table_row.tex"
-        with open(latex_path, "w") as f:
-            f.write(latex)
-        print(f"LaTeX row: {latex_path}")
-        print(f"\n{latex}")
 
     return 0
 

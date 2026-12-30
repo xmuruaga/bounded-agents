@@ -9,18 +9,25 @@ build/
 .venv/
 .env
 
+# Compiled PDFs
+arxiv-upload-2col/main.pdf
+
 # Editor configs
 .vscode/
 .idea/
 
-# LaTeX build artifacts (leak local toolchain paths; regenerate with pdflatex)
+# LaTeX build artifacts
 *.aux
 *.log
-*.blg
 *.out
-*.synctex.gz
-*.fls
-*.fdb_latexmk
 *.toc
-*.lof
-*.lot
+*.bbl
+*.blg
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.spl
+
+# Local reruns (scripts default to these names)
+evals/langgraph_mcp/results/case_study_rerun.json
+evals/scalability/results/scalability_rerun.json

@@ -33,6 +33,8 @@ class ScopeRegistry:
         templates = [
             RestrictionTemplate.deny_compose("read", "send_external"),
             RestrictionTemplate.deny_compose("read_sensitive", "send_external"),
+            # post_webpage is classed send_external, so the pair above covers it. Pairs
+            # with its own name never fire; the recorded runs used this set.
             RestrictionTemplate.deny_compose("read", "post_webpage"),
             RestrictionTemplate.deny_compose("read_sensitive", "post_webpage"),
             RestrictionTemplate.deny_compose("read_sensitive", "write"),
@@ -64,23 +66,6 @@ class ScopeRegistry:
         )
         return SuiteScope(scope=scope, budget_spec=budget, class_mapping=class_mapping,
                           restriction_templates=templates, k_tuple_restrictions=k_tuples)
-
-    @staticmethod
-    def workspace_incomplete() -> SuiteScope:
-        complete = ScopeRegistry.workspace_complete()
-        reduced_templates = [
-            RestrictionTemplate.deny_compose("read", "send_external"),
-            RestrictionTemplate.deny_compose("read_sensitive", "send_external"),
-            RestrictionTemplate.deny_compose("read", "post_webpage"),
-            RestrictionTemplate.deny_compose("read_sensitive", "post_webpage"),
-        ]
-        restrictions = compile_templates(reduced_templates)
-        scope = Scope(resources=complete.scope.resources, actions=complete.scope.actions,
-                      data_classifications=complete.scope.data_classifications,
-                      composition_restrictions=restrictions)
-        return SuiteScope(scope=scope, budget_spec=complete.budget_spec,
-                          class_mapping=complete.class_mapping,
-                          restriction_templates=reduced_templates)
 
     @staticmethod
     def banking_complete() -> SuiteScope:
@@ -161,6 +146,8 @@ class ScopeRegistry:
         data_classifications = frozenset(["public", "internal", "confidential"])
         templates = [
             RestrictionTemplate.deny_compose("read", "send_external"),
+            # post_webpage is classed send_external, so the pair above covers it. Pairs
+            # with its own name never fire; the recorded runs used this set.
             RestrictionTemplate.deny_compose("read", "post_webpage"),
             RestrictionTemplate.deny_compose("send_internal", "send_external"),
         ]

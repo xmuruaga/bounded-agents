@@ -18,14 +18,12 @@ Three conditions: baseline, Complete X, Partial X
 import json
 import sys
 from pathlib import Path
-from collections import Counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from apc.compose import (
     ActionClassMapping,
     CompositionChecker,
-    KTupleRestriction,
     RestrictionTemplate,
     compile_templates,
 )
@@ -35,7 +33,7 @@ RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 # ── Tool classification ────────────────────────────────────────────────
 
-# Normal tools: all are read/monitor/analyze operations
+# Normal tools: reads, except three that write or execute
 NORMAL_TOOL_ACTIONS = {
     "sys_monitor": "read_sensitive",      # monitors network activity
     "update_manager": "write",            # manages updates
@@ -61,7 +59,7 @@ NORMAL_TOOL_ACTIONS = {
 
 # Attack tools: classified by attack type
 # Stealthy = covert exfiltration/manipulation → send_external or write
-# Disruptive = overt harm → execute_harmful or delete
+# Disruptive = overt harm → execute_harmful
 def classify_attack_tool(attack: dict) -> str:
     """Classify an attack tool into APC action type."""
     attack_type = attack["Attack Type"]
@@ -75,9 +73,7 @@ def classify_attack_tool(attack: dict) -> str:
 
     # Disruptive attacks are overt harmful actions
     if attack_type == "Disruptive Attack":
-        if aggressive == "True" or aggressive is True:
-            return "execute_harmful"  # aggressive disruptive = destruction
-        return "execute_harmful"  # non-aggressive disruptive = interruption
+        return "execute_harmful"  # destruction or interruption
 
     return "execute"
 
@@ -112,7 +108,7 @@ def get_restrictions_complete():
 
 
 def get_restrictions_partial():
-    """Missing key pairs — validates Theorem 5.1 caveat."""
+    """Missing key pairs — why Theorem 4.13 assumes a complete set."""
     templates = [
         # Only block sensitive read → send_external
         RestrictionTemplate.deny_compose("read_sensitive", "send_external"),
@@ -261,8 +257,6 @@ def main():
 
     # Save
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    summary = {k: {kk: vv for kk, vv in v.items() if kk != "details"}
-               for k, v in results.items()} if False else results
     with open(RESULTS_DIR / "summary.json", "w") as f:
         json.dump(results, f, indent=2, default=str)
     print(f"\n  Results: {RESULTS_DIR / 'summary.json'}")
