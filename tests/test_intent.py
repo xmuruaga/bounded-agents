@@ -1,4 +1,4 @@
-"""Tests for apc_intent — Intent binding (Condition 6)."""
+"""Tests for apc.intent — Intent binding (Condition 6)."""
 
 import time
 

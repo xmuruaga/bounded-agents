@@ -1,8 +1,8 @@
-"""Cross-check all numbers between raw data, evaluation.html, and paper.
+"""Cross-check benchmark totals between the raw data and the arXiv v1 paper.
 
 Authoritative manuscript validation lives in scripts/verify_paper_numbers.py,
 which derives every reported metric from the artifacts. This script covers
-benchmark-level totals and the dashboard badges.
+benchmark-level totals.
 """
 import json, re, sys
 from pathlib import Path
@@ -16,7 +16,6 @@ except AttributeError:  # pragma: no cover - Python < 3.7
 
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
-DOCS = ROOT / "docs"
 
 def load(p):
     with open(p) as f:
@@ -114,46 +113,23 @@ check("Scenarios correct", 99, dc["scenarios_correct"])
 
 # --- Total ---
 print("\n--- Total ---")
-# 1054 (InjecAgent) + 400 (ASB) + 949 (AgentDojo utility, 4 suites)
-# + 609 (AgentDojo compromised, 4 suites) + 43 (adaptive variants) + 99 (delegation)
-total = 1054 + 400 + 949 + 609 + 43 + 99
+utility_pairs = sum(
+    load(EVALS / f"agentdojo/results/utility-{suite}-sonnet/summary.json")["baseline"]["total_runs"]
+    for suite in ["workspace", "banking", "travel", "slack"])
+total = (ds_total + dh_total + ac["total"] + utility_pairs + compromised_runs
+         + adc["total_variants"] + dc["total_scenarios"])
 check("Total scenarios", 3154, total)
-
-# --- Cross-check with evaluation.html ---
-print("\n" + "=" * 60)
-print("EVALUATION.HTML CROSS-CHECK")
-print("=" * 60)
-
-with open(ROOT / "docs/evaluation.html", encoding="utf-8") as f:
-    html = f.read()
-
-checks_html = [
-    ("Hero total", r"(\d[,\d]+) evaluation instances", "3,154"),
-    ("AgentDojo Utility badge", r'AgentDojo — Utility.*?bench-badge">(949 runs[^<]*)', "949 runs × 3 conditions"),
-    ("AgentDojo Compromised badge", r'AgentDojo — Compromised.*?bench-badge">([\d,]+ runs)', "1,218 runs"),
-    ("InjecAgent badge", r'bench-name">InjecAgent<.*?bench-badge">([\d,]+ cases)', "1,054 cases"),
-    ("ASB badge", r'bench-name">Agent Security Bench.*?bench-badge">([\d,]+ cases)', "400 cases"),
-    ("Adaptive badge", r'bench-name">Adaptive.*?bench-badge">([\d,]+ cases)', "43 cases"),
-    ("Delegation badge", r'bench-name">Multi-hop.*?bench-badge">([\d,]+ cases)', "99 cases"),
-]
-for label, pattern, expected in checks_html:
-    found = re.search(pattern, html, re.DOTALL)
-    found = found.group(1) if found else None
-    if found == expected:
-        print(f"  ✓ {label}: {found}")
-    else:
-        errors.append(f"HTML MISMATCH {label}: expected '{expected}', found '{found}'")
-        print(f"  ✗ {label}: expected '{expected}', found '{found}'")
 
 # --- Cross-check with paper ---
 print("\n" + "=" * 60)
 print("PAPER CROSS-CHECK")
 print("=" * 60)
 
-tex_path = ROOT / "paper" / "main.tex"
+tex_path = ROOT / "arxiv-upload-2col" / "main.tex"
 
 if not tex_path.exists():
-    print("  SKIP: paper .tex not found")
+    errors.append(f"PAPER NOT FOUND: {tex_path}")
+    print(f"  ✗ paper .tex not found at {tex_path}")
 else:
     with open(tex_path, encoding="utf-8") as f:
         tex = f.read()

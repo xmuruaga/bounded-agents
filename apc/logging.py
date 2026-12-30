@@ -1,5 +1,5 @@
 """
-apc_logging — Structured logging for APC security events.
+apc.logging — Structured logging for APC security events.
 
 Provides a structured logging interface for security-relevant events:
 admissions, denials, evidence commits, rate limit hits, and revocations.

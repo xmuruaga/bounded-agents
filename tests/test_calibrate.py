@@ -1,4 +1,4 @@
-"""Tests for apc_calibrate — impact calibration framework."""
+"""Tests for apc.calibrate — impact calibration framework."""
 
 from apc.calibrate import (
     ActionProfile,
@@ -35,7 +35,7 @@ class TestKendallTau:
         r1 = ["a", "b", "c"]
         r2 = ["a", "c", "b"]
         tau = kendall_tau(r1, r2)
-        assert -1.0 <= tau <= 1.0
+        assert abs(tau - 1 / 3) < 1e-9  # two pairs agree, one does not
 
     def test_single_item(self):
         assert kendall_tau(["a"], ["a"]) == 1.0
@@ -100,8 +100,8 @@ class TestSensitivityAnalysis:
     def test_stability_reported(self):
         weights = ImpactWeights(alpha=0.4, beta=0.3, gamma=0.3)
         high_impact = {"delete_production_db"}
-        result = sensitivity_analysis(ACTIONS, weights, high_impact)
-        assert 0.0 <= result.classification_stability <= 1.0
+        result = sensitivity_analysis(ACTIONS, weights, high_impact, max_approval_burden=0.2)
+        assert result.classification_stability == 0.5
 
     def test_impossible_constraints_return_none(self):
         weights = ImpactWeights(alpha=0.4, beta=0.3, gamma=0.3)

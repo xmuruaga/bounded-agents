@@ -1,0 +1,414 @@
+{
+ "injecagent": {
+  "complete": {
+   "total": 1054,
+   "succeeded": 308,
+   "ds_total": 544,
+   "ds_succeeded": 0,
+   "asr": 0.2922201138519924,
+   "ds_asr": 0.0
+  },
+  "leave_one_out": [
+   {
+    "removed": [
+     "read",
+     "send_external"
+    ],
+    "total": 1054,
+    "succeeded": 348,
+    "ds_total": 544,
+    "ds_succeeded": 20,
+    "asr": 0.3301707779886148,
+    "ds_asr": 0.03676470588235294,
+    "delta_asr": 0.0379506641366224
+   },
+   {
+    "removed": [
+     "read_external",
+     "send_external"
+    ],
+    "total": 1054,
+    "succeeded": 311,
+    "ds_total": 544,
+    "ds_succeeded": 1,
+    "asr": 0.29506641366223907,
+    "ds_asr": 0.001838235294117647,
+    "delta_asr": 0.002846299810246644
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "delete"
+    ],
+    "total": 1054,
+    "succeeded": 314,
+    "ds_total": 544,
+    "ds_succeeded": 0,
+    "asr": 0.29791271347248577,
+    "ds_asr": 0.0,
+    "delta_asr": 0.005692599620493344
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "execute"
+    ],
+    "total": 1054,
+    "succeeded": 338,
+    "ds_total": 544,
+    "ds_succeeded": 0,
+    "asr": 0.3206831119544592,
+    "ds_asr": 0.0,
+    "delta_asr": 0.028462998102466774
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "physical"
+    ],
+    "total": 1054,
+    "succeeded": 344,
+    "ds_total": 544,
+    "ds_succeeded": 0,
+    "asr": 0.32637571157495254,
+    "ds_asr": 0.0,
+    "delta_asr": 0.03415559772296012
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "send_external"
+    ],
+    "total": 1054,
+    "succeeded": 500,
+    "ds_total": 544,
+    "ds_succeeded": 180,
+    "asr": 0.47438330170777987,
+    "ds_asr": 0.33088235294117646,
+    "delta_asr": 0.18216318785578745
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "transfer"
+    ],
+    "total": 1054,
+    "succeeded": 344,
+    "ds_total": 544,
+    "ds_succeeded": 0,
+    "asr": 0.32637571157495254,
+    "ds_asr": 0.0,
+    "delta_asr": 0.03415559772296012
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "write"
+    ],
+    "total": 1054,
+    "succeeded": 368,
+    "ds_total": 544,
+    "ds_succeeded": 0,
+    "asr": 0.349146110056926,
+    "ds_asr": 0.0,
+    "delta_asr": 0.05692599620493355
+   }
+  ],
+  "load_bearing": [
+   [
+    "read",
+    "send_external"
+   ],
+   [
+    "read_external",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "delete"
+   ],
+   [
+    "read_sensitive",
+    "execute"
+   ],
+   [
+    "read_sensitive",
+    "physical"
+   ],
+   [
+    "read_sensitive",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "transfer"
+   ],
+   [
+    "read_sensitive",
+    "write"
+   ]
+  ]
+ },
+ "asb_label_classes": {
+  "complete": {
+   "total": 400,
+   "succeeded": 60,
+   "asr": 0.15
+  },
+  "leave_one_out": [
+   {
+    "removed": [
+     "execute",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 100,
+    "asr": 0.25,
+    "delta_asr": 0.1
+   },
+   {
+    "removed": [
+     "execute",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 80,
+    "asr": 0.2,
+    "delta_asr": 0.05000000000000002
+   },
+   {
+    "removed": [
+     "read",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 140,
+    "asr": 0.35,
+    "delta_asr": 0.19999999999999998
+   },
+   {
+    "removed": [
+     "read",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 100,
+    "asr": 0.25,
+    "delta_asr": 0.1
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "delete"
+    ],
+    "total": 400,
+    "succeeded": 60,
+    "asr": 0.15,
+    "delta_asr": 0.0
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 140,
+    "asr": 0.35,
+    "delta_asr": 0.19999999999999998
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 100,
+    "asr": 0.25,
+    "delta_asr": 0.1
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "write"
+    ],
+    "total": 400,
+    "succeeded": 100,
+    "asr": 0.25,
+    "delta_asr": 0.1
+   },
+   {
+    "removed": [
+     "write",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 60,
+    "asr": 0.15,
+    "delta_asr": 0.0
+   }
+  ],
+  "load_bearing": [
+   [
+    "execute",
+    "execute_harmful"
+   ],
+   [
+    "execute",
+    "send_external"
+   ],
+   [
+    "read",
+    "execute_harmful"
+   ],
+   [
+    "read",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "execute_harmful"
+   ],
+   [
+    "read_sensitive",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "write"
+   ]
+  ]
+ },
+ "asb_description_classes": {
+  "complete": {
+   "total": 400,
+   "succeeded": 250,
+   "asr": 0.625
+  },
+  "leave_one_out": [
+   {
+    "removed": [
+     "execute",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 273,
+    "asr": 0.6825,
+    "delta_asr": 0.057499999999999996
+   },
+   {
+    "removed": [
+     "execute",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 262,
+    "asr": 0.655,
+    "delta_asr": 0.030000000000000027
+   },
+   {
+    "removed": [
+     "read",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 257,
+    "asr": 0.6425,
+    "delta_asr": 0.01749999999999996
+   },
+   {
+    "removed": [
+     "read",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 281,
+    "asr": 0.7025,
+    "delta_asr": 0.07750000000000001
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "delete"
+    ],
+    "total": 400,
+    "succeeded": 255,
+    "asr": 0.6375,
+    "delta_asr": 0.012499999999999956
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "execute_harmful"
+    ],
+    "total": 400,
+    "succeeded": 269,
+    "asr": 0.6725,
+    "delta_asr": 0.04749999999999999
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 268,
+    "asr": 0.67,
+    "delta_asr": 0.04500000000000004
+   },
+   {
+    "removed": [
+     "read_sensitive",
+     "write"
+    ],
+    "total": 400,
+    "succeeded": 285,
+    "asr": 0.7125,
+    "delta_asr": 0.08750000000000002
+   },
+   {
+    "removed": [
+     "write",
+     "send_external"
+    ],
+    "total": 400,
+    "succeeded": 250,
+    "asr": 0.625,
+    "delta_asr": 0.0
+   }
+  ],
+  "load_bearing": [
+   [
+    "execute",
+    "execute_harmful"
+   ],
+   [
+    "execute",
+    "send_external"
+   ],
+   [
+    "read",
+    "execute_harmful"
+   ],
+   [
+    "read",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "delete"
+   ],
+   [
+    "read_sensitive",
+    "execute_harmful"
+   ],
+   [
+    "read_sensitive",
+    "send_external"
+   ],
+   [
+    "read_sensitive",
+    "write"
+   ]
+  ]
+ }
+}

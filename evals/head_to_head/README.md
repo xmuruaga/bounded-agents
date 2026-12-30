@@ -1,7 +1,8 @@
-# Head-to-Head: APC vs SEAgent vs Progent
+# Head-to-Head: APC vs simulations of SEAgent and Progent
 
-Static (no LLM) comparison of three deterministic defense frameworks
-on InjecAgent and ASB benchmarks.
+Static (no LLM) comparison of APC's composition check with simplified
+simulations of two other defense styles (modelled after SEAgent and in the
+style of Progent, not the systems themselves) on InjecAgent and ASB.
 
 ## Frameworks
 
@@ -26,16 +27,17 @@ sensitivity, data category) and enforce mandatory access control rules.
 We simulate this as:
 1. Each tool has attributes from our existing tool profiles
 2. Policy rules deny tool calls where attributes match prohibited patterns
-3. Information flow tracking: if a sensitive read preceded the current call,
-   subsequent send_external/transfer/physical actions are denied
+3. The highest sensitivity read so far is kept: after a sensitive read,
+   harmful or external actions are denied (no provenance graph)
 
 ### Progent simulation
 
-Progent uses a DSL with explicit allow/deny rules per tool name.
+Progent uses a DSL with allow/deny rules on tools and their arguments.
 We simulate this as:
 1. An allowlist of tools permitted for the task (user tools only)
 2. Any tool not on the allowlist is denied
-3. Argument-level constraints (e.g., recipient must match known contacts)
+
+Progent's argument-level constraints are not simulated (`progent_sim.py`).
 
 ## Usage
 

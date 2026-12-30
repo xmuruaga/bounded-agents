@@ -1,5 +1,5 @@
 """
-apc_calibrate — Impact calibration framework.
+apc.calibrate — Impact calibration framework.
 
 Three methods:
   (i)   Expert elicitation with Kendall's τ consistency
@@ -16,9 +16,9 @@ Implementation notes for production:
     scipy.optimize.minimize with method='SLSQP' and simplex constraints,
     or a proper Bayesian framework (PyMC, Stan) for posterior estimation.
   - sensitivity_analysis() performs a brute-force sweep over threshold values.
-    This is intentionally simple for interpretability. The perturbation
-    stability metric is a first-order approximation; production systems
-    should consider bootstrap confidence intervals.
+    The stability figure is the share of up to six weight perturbations
+    that leave every classification unchanged; it is not a confidence
+    interval.
 """
 
 from __future__ import annotations

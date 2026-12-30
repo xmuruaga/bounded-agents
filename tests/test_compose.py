@@ -1,4 +1,4 @@
-"""Tests for apc_compose — composition closure checker."""
+"""Tests for apc.compose — composition closure checker."""
 
 from apc.compose import (
     ActionClassMapping,
@@ -92,8 +92,8 @@ class TestCompositionChecker:
         result = checker.check("send_email")
         assert not result.allowed
 
-    def test_incremental_performance(self):
-        """Verify O(|exercised_classes|) behavior — many actions, few classes."""
+    def test_many_actions_of_few_classes(self):
+        """The history keeps action classes, however many actions there were."""
         mapping = ActionClassMapping.from_dict({
             "read_doc_1": "data_read",
             "read_doc_2": "data_read",

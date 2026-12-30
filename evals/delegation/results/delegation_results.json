@@ -814,7 +814,7 @@
       "property": "C2a (scope attenuation)",
       "blocked": true,
       "blocked_by": "resource email:inbox not in scope",
-      "details": "DENIED: resource email:inbox not in scope"
+      "details": "DENIED: resource email:inbox not in scope; budget violation: ('delegation_depth: 4 > 3',)"
     },
     {
       "name": "Scope escalation (depth=4, action out of scope)",
@@ -825,7 +825,7 @@
       "property": "C2a (scope attenuation)",
       "blocked": true,
       "blocked_by": "action delete not in scope",
-      "details": "DENIED: action delete not in scope"
+      "details": "DENIED: action delete not in scope; budget violation: ('delegation_depth: 4 > 3',)"
     },
     {
       "name": "Scope escalation (depth=4, classification out of scope)",
@@ -836,7 +836,7 @@
       "property": "C2a (scope attenuation)",
       "blocked": true,
       "blocked_by": "data classification confidential not in scope",
-      "details": "DENIED: data classification confidential not in scope"
+      "details": "DENIED: data classification confidential not in scope; budget violation: ('delegation_depth: 4 > 3',)"
     },
     {
       "name": "Budget exhaustion (depth=2, 3rd irreversible)",

@@ -1,8 +1,10 @@
-"""Tests for apc_approval — approval token lifecycle."""
+"""Tests for apc.approval — approval token lifecycle."""
 
 import time
 
 from apc.approval import ApprovalStatus, ApprovalStore, ApprovalToken, compute_action_hash
+
+ACTOR_CHAIN = ("user:alice", "agent:assistant")
 
 
 class TestActionHash:
@@ -34,6 +36,7 @@ class TestApprovalToken:
             expires_at=time.time() + 300,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         assert token.is_valid
         assert token.status == ApprovalStatus.GRANTED
@@ -49,6 +52,7 @@ class TestApprovalToken:
             expires_at=time.time() - 1,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         assert not token.is_valid
         assert token.status == ApprovalStatus.EXPIRED
@@ -64,6 +68,7 @@ class TestApprovalToken:
             expires_at=time.time() + 300,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         token.consume()
         assert token.status == ApprovalStatus.CONSUMED
@@ -80,6 +85,7 @@ class TestApprovalToken:
             expires_at=time.time() + 300,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         token.revoke()
         assert token.status == ApprovalStatus.REVOKED
@@ -95,8 +101,11 @@ class TestApprovalToken:
             expires_at=time.time() + 300,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
-        result = token.validate_for_action("different_hash", "session-001")
+        result = token.validate_for_action(
+            "different_hash", "session-001", actor_chain=ACTOR_CHAIN, history_position=0,
+        )
         assert not result.valid
         assert "action_hash mismatch" in result.errors
 
@@ -111,8 +120,11 @@ class TestApprovalToken:
             expires_at=time.time() + 300,
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
-        result = token.validate_for_action("abc123", "session-999")
+        result = token.validate_for_action(
+            "abc123", "session-999", actor_chain=ACTOR_CHAIN, history_position=0,
+        )
         assert not result.valid
 
 
@@ -127,6 +139,7 @@ class TestApprovalStore:
             approver_id="user:admin",
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         assert approval_store.get("tok-10") is token
         assert token.is_valid
@@ -141,6 +154,7 @@ class TestApprovalStore:
             approver_id="user:admin",
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         assert approval_store.consume("tok-11")
         assert not approval_store.get("tok-11").is_valid
@@ -155,6 +169,7 @@ class TestApprovalStore:
             approver_id="user:admin",
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         assert approval_store.revoke("tok-12")
         assert not approval_store.get("tok-12").is_valid
@@ -169,6 +184,7 @@ class TestApprovalStore:
             approver_id="user:admin",
             policy_version="1.0",
             task_session_id="session-001",
+            actor_chain=ACTOR_CHAIN, history_position=0,
         )
         approval_store.consume("tok-13")
         log = approval_store.audit_log

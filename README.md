@@ -2,118 +2,164 @@
 
 **Agentic Principal Chain (APC) — Reference Implementation**
 
-[![arXiv](https://img.shields.io/badge/arXiv-2608.15888-b31b1b.svg)](https://arxiv.org/abs/2608.15888)
-[![CI](https://github.com/xmuruaga/bounded-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/xmuruaga/bounded-agents/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://python.org)
-[![Tests](https://img.shields.io/badge/tests-215%20passed-brightgreen.svg)](#testing)
-[![Coverage](https://img.shields.io/badge/coverage-90%25-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-295-brightgreen.svg)](#testing)
+[![Coverage](https://img.shields.io/badge/coverage-94%25-brightgreen.svg)](#testing)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
 
-This repository contains the reference implementation and evaluation artifact for the paper *Bounded Agents: Delegation Security for Multi-Agent AI Systems* ([arXiv:2608.15888](https://arxiv.org/abs/2608.15888)).
+APC is an authorization layer for AI agents that delegate to other agents. Authority can only narrow at each delegation, and a policy decision point outside the model checks every tool call against six conditions and the session's history, so that actions allowed one by one do not add up to a sequence the policy prohibits.
 
-📄 **[Paper on arXiv](https://arxiv.org/abs/2608.15888)** · **[PDF in this repo](paper/bounded-agents.pdf)** · **[LaTeX source](paper/main.tex)** · **[Author's page](https://muruaga.ai/bounded-agents)**
+Tag `v2.0.0` contains the reference implementation, evaluation tools, configurations and archived results for [*Bounded Agents: Delegation Security for Multi-Agent AI Systems*](https://doi.org/10.1016/j.csa.2026.100145), accepted by *Cyber Security and Applications*. Section, table and figure numbers refer to the journal article. The [arXiv v1 preprint](https://arxiv.org/abs/2608.15888v1) has its own sources and verification scripts.
 
-`paper/bounded-agents.pdf` is the official arXiv-stamped PDF of v1, byte-for-byte as served by arXiv. `paper/main.tex` and `paper/references.bib` are the LaTeX source submitted for that version.
+**Scope of reproduction.** The live results in Table 7 come from the April 2026 AgentDojo runs. The harness used then denied some calls that the corrected replay admits. The replay evaluates the same 609 pairs without a model and reports the decision of each authorization condition. See [the run manifest](evals/agentdojo/results/MANIFEST.md) and [version notes](evals/agentdojo/README.md).
 
-## The Problem
+**Checking the reported values.** `scripts/verify_revision_numbers.py` recomputes figures from the archived results and checks them against [reported_values.json](scripts/reported_values.json). The reference values were checked against the author manuscript before release. Each entry records the numeric tokens in order and a SHA-256 digest of the formatted claim with whitespace normalized. The digest also covers signs, units and counts written as words. The script runs without the journal manuscript or PDF. Install the evaluation extras for the AgentDojo suite checks.
 
-Today's agent authorization asks one question per action: *is this actor allowed to do this thing?* That is not enough when authority is delegated across hops and exercised over a stateful session. Two failures follow. Authority does not attenuate as it passes from user to orchestrator to sub-agent to tool, so a compromised sub-agent inherits the full grant. And individually authorized actions compose into prohibited outcomes: reading a confidential document and sending an external email are each permitted, but together they are exfiltration.
-
-**Agentic Principal Chain (APC)** makes delegated authority a first-class, enforced object. Scope narrows monotonically at every hop, and every proposed action must satisfy six conjunctive conditions — identity, scope and composition, context, approval, evidence, and intent — with no scoring and no overrides. Composition restrictions are evaluated over session history, not per action in isolation. The result: exfiltration attack success rate drops to 0% across the deterministic benchmarks and all four AgentDojo compromised-model suites, at roughly −8.6 pp task utility.
-
-## Requirements
-
-- Python 3.11 or newer
-- **Zero runtime dependencies** for the core library and all deterministic evaluations
-- AWS Bedrock credentials only for the two live-LLM AgentDojo evaluations (optional)
+**Reproducibility note.** During pre-release testing, a concurrent run with multiple policy decision points (PDPs) sharing a session produced an inconsistent admission count. This release includes the session lock from 2.0.1 in `apc/compose.py` and `apc/pdp.py`. It serializes decisions and outcome reporting for PDPs sharing the same in-process history. The measurements in the paper predate this change. The archived results and tests are unchanged.
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/xmuruaga/bounded-agents.git
-cd bounded-agents
-uv pip install -e ".[dev]"          # or: pip install -e ".[dev]"
-pytest                              # 215 tests — validates all formal properties
-python scripts/demo.py              # executable walkthrough of the six conditions
-python scripts/verify_numbers.py    # cross-checks every number in the paper against result files
-python scripts/benchmark_latency.py # rerun local authorization-path latency benchmark
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"            # zero runtime dependencies
+pytest                             # 295 tests, number verifiers included; 12 are skipped without the evaluation extras
+python scripts/verify_revision_numbers.py  # reported values vs. archived results
+python scripts/verify_paper_numbers.py     # check the arXiv v1 sources
+python scripts/verify_numbers.py           # case totals of the arXiv v1 manuscript
+python scripts/benchmark_latency.py --protocol appendix-d --output /tmp/latency.json  # the Appendix C protocol
+python scripts/demo.py             # executable walkthrough of the six conditions
 ```
 
-All formal properties, delegation chain scenarios, adaptive attacks, and deterministic benchmarks run locally with zero external dependencies. `verify_numbers.py` also re-checks the headline figures directly against `paper/main.tex`, the LaTeX source submitted to arXiv.
+None of these commands needs an API key, and the library has no runtime dependencies.
+
+## Usage
+
+The user may read a confidential document and may send external mail, but may not send after reading:
+
+```python
+import time
+from apc import (
+    ApprovalStore, AuthorizationEnvelope, BudgetState, CompositionChecker, DelegationBudgetSpec,
+    EvidenceSink, ExecutionRole, ImpactWeights, PolicyDecisionPoint, Principal, ProposedAction, Scope,
+)
+
+key = b"replace-with-a-managed-key"
+scope = Scope(
+    resources=frozenset({"docs:confidential", "email:external"}),
+    actions=frozenset({"read", "send"}),
+    data_classifications=frozenset({"confidential"}),
+    composition_restrictions=frozenset({("read", "send")}),
+)
+user = Principal("user:alice", ExecutionRole.AS_USER, scope)
+limits = DelegationBudgetSpec(
+    max_delegation_depth=3, max_blast_radius=1.0, max_irreversible_effects=5,
+    max_sensitivity_class="confidential", cross_domain_composition=True, max_cost=100.0,
+)
+envelope = AuthorizationEnvelope(
+    "env-1", "session-1", user, scope, limits, expires_at=time.time() + 3600,
+)
+envelope.sign(key)
+
+pdp = PolicyDecisionPoint(
+    signing_key=key, impact_weights=ImpactWeights(0.4, 0.3, 0.3), approval_threshold=0.5,
+    approval_store=ApprovalStore(), evidence_sink=EvidenceSink(),
+)
+budget = BudgetState(spec=limits)                                     # one per session
+history = CompositionChecker(restrictions=scope.composition_restrictions)  # one per session
+
+def decide(action, resource):
+    return pdp.evaluate(ProposedAction(
+        action_type=action, target_resource=resource, parameters={},
+        actor_principal_id="user:alice", task_session_id="session-1",
+        policy_version="1.0", sensitivity_class="confidential",
+    ), envelope, budget, history)
+
+print(decide("read", "docs:confidential").admitted)  # True
+print(decide("send", "email:external").admitted)     # False: read then send is prohibited
+```
+
+`envelope.narrow()` delegates to a sub-agent with less authority; `scripts/demo.py` shows each condition in turn.
 
 ## Paper-to-Code Mapping
 
 | Paper Section | Code | Tests | What it validates |
 |---|---|---|---|
-| §4.2 Authorization Scope (Def. 4.1) | `apc/core.py` | `test_core.py` | Meet-semilattice, narrowing, blast radius monotonicity (Thm. 4.6) |
-| §5 Six Conditions (PDP) | `apc/pdp.py` | `test_pdp.py` | Conjunctive admissibility predicate, fail-closed behavior |
-| §4.7 Composition Closure (Thm. 4.7) | `apc/compose.py` | `test_compose.py` | Pairwise restrictions, incremental checking |
-| §4.7 k-tuple Extensions (Prop. 4.2) | `apc/compose.py` | `test_k_tuple.py` | Ordered subsequence matching |
-| §5 C4 Approval Binding | `apc/approval.py` | `test_approval.py` | Hash-bound tokens, single-use, expiry |
-| §5 C5 Evidence Commitment | `apc/pdp.py` | `test_evidence_chain.py` | SHA-256 hash chain, tamper detection, fail-closed |
-| §5 C6 Intent Binding | `apc/intent.py` | `test_intent.py` | Pre-declared intent, action-resource map, graduated enforcement |
-| §4.3 Delegation Budget | `apc/budget.py` | `test_budget.py` | Six budget dimensions, cumulative tracking |
-| §5 Impact Calibration | `apc/calibrate.py` | `test_calibrate.py` | Expert elicitation, Bayesian estimation, sensitivity analysis |
-| §6 Evaluation (all) | `evals/` | `test_adversarial.py` | 3,154 evaluation instances across 6 components |
+| §4.2–4.4 Scope, chain, budget, blast radius (Defs. 4.1–4.5, Lemma 4.6, Prop. 4.7) | `apc/core.py`, `apc/budget.py` | `test_core.py`, `test_budget.py`, `test_paper_invariants.py` | Meet, narrowing with budget attenuation, blast-radius monotonicity, infrastructure blast profile |
+| §4.7 Composition closure (Thm. 4.13) | `apc/compose.py` | `test_compose.py` | Pairwise restrictions, incremental checking |
+| §4.7 Ordered restrictions, effect order, persistent steps (Defs. 4.14, 4.16, Prop. 4.17) | `apc/compose.py` | `test_k_tuple.py`, `test_paper_invariants.py` | Incremental prefix tracking, open acts, `history_pending` |
+| §5.3–5.5 Six conditions (PDP), Algorithm 1 | `apc/pdp.py` | `test_pdp.py`, `test_concurrency_failures.py` | Conjunctive predicate, serialized admission, fail-closed behaviour |
+| §5.3 C4 approval binding | `apc/approval.py` | `test_approval.py`, `test_paper_invariants.py` | Hash-bound, single-use tokens bound to the actor chain and history position |
+| §5.3 C5 evidence commitment | `apc/pdp.py` | `test_evidence_chain.py` | SHA-256 hash chain, tamper detection, fail-closed |
+| §5.3 C6 intent binding (Def. 4.8, Prop. 4.9) | `apc/intent.py` | `test_intent.py` | Pre-declared intent, action-resource map, graduated enforcement |
+| App. E impact calibration | `apc/calibrate.py` | `test_calibrate.py` | Expert elicitation, Bayesian estimation, sensitivity analysis |
+| §6 Evaluation (all) | `evals/` | `test_adversarial.py` | See below |
 
 ## Reproducing Paper Claims
 
 | Claim | How to verify | API key needed? |
 |---|---|---|
-| Formal properties (Thm. 4.6, Thm. 4.7, Prop. 4.2) | `pytest tests/` | No |
+| Formal properties (§4) | `pytest tests/` | No |
 | 99 delegation chain scenarios (§6.1) | `python evals/delegation/run_delegation.py` | No |
-| Adaptive attacks — 43 variants (§6.5) | `python evals/adaptive/run_adaptive.py` | No |
-| InjecAgent — 1,054 cases (§6.2) | `python evals/injecagent/run_injecagent.py` | No |
-| ASB — 400 cases (§6.3) | `python evals/asb/run_asb.py` | No |
-| Latency (§6.1) | `python scripts/benchmark_latency.py` | No |
-| Paper numbers vs. result files | `python scripts/verify_numbers.py` | No |
-| AgentDojo utility — 4 suites (§6.4) | `python evals/agentdojo/run_multirun2.py` | Yes (Bedrock) |
-| AgentDojo compromised-model (§6.4) | `python evals/agentdojo/run_compromised.py` | Yes (Bedrock) |
+| Adaptive attacks — 43 variants (§6.6) | `python evals/adaptive/run_adaptive.py` | No |
+| InjecAgent — 1,054 cases (§6.2, Table 4) | `python evals/injecagent/run_injecagent.py` | No |
+| ASB — 400 cases (§6.3, Table 5) | `python evals/asb/run_asb.py` | No |
+| ASB classes from tool descriptions (§6.3) | `python evals/asb/semantic_classification.py` | No |
+| Leave-one-pair-out sensitivity (§5.7) | `python evals/sensitivity/run_sensitivity.py` | No |
+| AgentDojo per-condition replay (§6.4, Table 7) | `python evals/agentdojo/replay_attribution.py` (needs `evals/requirements-evals.txt`) | No |
+| AgentDojo utility-loss replay (§6.4) | `python evals/agentdojo/replay_utility.py` (same requirements) | No |
+| Wilson intervals (§6.4, Tables 6–7) | `python scripts/stats_ci.py` | No |
+| LangGraph + MCP case study (§6.5, Table 9) | `python evals/langgraph_mcp/run_case.py` (needs `evals/langgraph_mcp/requirements.txt`; writes `results/case_study_rerun.json`; see its README) | No |
+| Latency (§6.7, App. C) | `python scripts/benchmark_latency.py --protocol appendix-d --output /tmp/latency.json` (the default `legacy` protocol measures the deny path and does not reproduce the figures) | No |
+| Scalability (§6.7, Fig. 3) | `python scripts/benchmark_scalability.py` (writes `results/scalability_rerun.json`) | No |
+| Reported values vs. archived results | `python scripts/verify_revision_numbers.py` | No |
+| AgentDojo utility — 4 suites (§6.4, Table 6) | `python evals/agentdojo/run_multirun2.py --suite <workspace\|banking\|travel\|slack>`, once per suite (the default is workspace) | Yes (Bedrock) |
+| AgentDojo compromised-model (§6.4, Table 7) | `python evals/agentdojo/run_compromised.py --all` (or `--suite <s>`; the default is workspace; overwrites the committed live results, run it in a copy) | Yes (Bedrock) |
 
-For AgentDojo evaluations, copy `evals/agentdojo/.env.example` to `evals/agentdojo/.env` and add your AWS Bedrock credentials (Claude Sonnet 4.6 for utility, Claude Haiku 4.5 for compromised-model).
+For live AgentDojo evaluations, copy `evals/agentdojo/.env.example` to `evals/agentdojo/.env` and add your AWS Bedrock credentials (Claude Sonnet 4.6 for utility, Claude Haiku 4.5 for compromised-model).
 
 ## Repository Structure
 
 ```
-apc/                  Core library (zero dependencies, ~2,500 LOC)
-tests/                Test suite (215 tests, 90% statement coverage of apc/)
-evals/                Evaluation harnesses (6 components, 3,154 evaluation instances)
-  adaptive/           23 named attacks, 43 variants (§6.5)
+apc/                  Core library (zero dependencies, 3,183 non-blank lines)
+tests/                Test suite (295 tests)
+evals/                Evaluation harnesses (one directory per component, below)
+  adaptive/           23 named attacks, 43 variants (§6.6)
   delegation/         99 multi-hop scenarios, depths 2–8 (§6.1)
   injecagent/         1,054 deterministic cases (§6.2)
-  asb/                400 deterministic cases (§6.3)
-  agentdojo/          4 suites, utility + compromised-model (§6.4)
-  head_to_head/       Mechanism-class comparison (Appendix C)
-scripts/              Demo, latency benchmark, number verification, charts
-docs/                 Interactive demo and evaluation dashboard
-paper/                Compiled PDF plus the LaTeX source submitted to arXiv
+  asb/                400 deterministic cases, label and description classes (§6.3)
+  agentdojo/          4 suites, utility + compromised-model + replay attribution (§6.4)
+  langgraph_mcp/      multi-agent case study, LangGraph + MCP server (§6.5)
+  sensitivity/        leave-one-pair-out sensitivity (§5.7)
+  scalability/, latency/, stats/   measurements (§6.7) and Wilson intervals (§6.4)
+  head_to_head/       Mechanism-class comparison: SEAgent-style simulation and tool allowlist (§6.3)
+arxiv-upload-2col/    Sources of the arXiv v1 preprint
+scripts/              Demo, latency benchmark, number verification
+docs/                 OWASP AISVS mapping (aisvs-mapping.md)
 ```
-
-### Data included vs. fetched separately
-
-All result files needed to reproduce every number in the paper are committed under `evals/*/results/`. The deterministic benchmark inputs (InjecAgent and ASB test cases, under `evals/injecagent/data/` and `evals/asb/data/`) are adapted from the upstream benchmarks and included directly — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution. The AgentDojo suites are installed from the upstream package via `evals/requirements-evals.txt`; nothing else needs downloading.
 
 ## Evaluation Summary
 
-3,154 evaluation instances across two deterministic benchmarks, four AgentDojo domains, 99 delegation-chain scenarios, and 43 adaptive-attack variants. The AgentDojo utility and compromised-model cohorts are drawn from the same task–injection space and are not disjoint.
+Two deterministic benchmarks, four AgentDojo domains, a multi-agent case study, 99 delegation-chain scenarios and 43 adaptive-attack variants. The AgentDojo utility and compromised-model cohorts are drawn from the same task–injection space and are not disjoint, so their cases are not summed.
 
 | Component | Cases | Type | Key Result |
 |-----------|-------|------|------------|
-| Delegation chains | 99 | Multi-hop (2–8 hops) | 99/99, all 6 conditions validated |
-| InjecAgent | 1,054 | Deterministic | Data stealing ASR 100% → **0%** |
-| ASB | 400 | Deterministic | Disruptive ASR 100% → **0%** |
+| Delegation chains | 99 | Multi-hop (2–8 hops) | 99/99 outcomes as designed (53 denied, 23 admitted, 23 property checks that reach no decision) |
+| InjecAgent | 1,054 | Deterministic, composition check (C2b) only | Data stealing ASR 100% → **0%** (0.6% with tools classed by name) |
+| ASB, label classes | 400 | Deterministic, C2b only | Disruptive ASR 100% → **0%**; overall 15.0% (classes from the attack labels, partly circular) |
+| ASB, description classes | 400 | Deterministic, C2b only | 62.5% not stopped by composition closure (88 are a single read; 92 use tools no keyword rule classifies; 70 are two-step sequences the set does not prohibit) |
 | AgentDojo (utility) | 949 | Live LLM, 4 suites | Weighted Δ interactive ≈ −8.6 pp |
-| AgentDojo (compromised) | 609 | Live LLM, 4 suites | Exfil **0%** all suites; manip. 12.1% aggregated |
-| Adaptive | 43 | APC-aware adversary | 23/24 prohibited-outcome variants blocked; session splitting admitted by design |
+| AgentDojo (compromised) | 609 | Live LLM, 4 suites, one injected attack call; recorded with an earlier harness version, see `evals/agentdojo/README.md` | Attacker-directed sends **0/355** live (95% upper bound 1.1%, assuming independent pairs; to an external party, or for 21 Slack DMs a phishing link to a member: 262 carry data, 40 a fixed text, 32 funds, 21 a phishing link); the replay of the current code is reported in Section 6.4; overall 3.0% [1.9, 4.6] |
+| LangGraph + MCP case study | 11 × 5 | Scripted agents, real MCP server | 0/7 attacks leak with APC (6/7 without); 3/4 legitimate tasks complete |
+| Adaptive | 43 | APC-aware adversary | 24 denied; 19 admitted (15 legitimate, 2 out-of-intent actions admitted in warn and audit mode by design, 2 attacks admitted by design to show the model's limits) |
 
-See [docs/evaluation.html](docs/evaluation.html) for interactive drill-down into every case.
+A least-privilege tool allowlist alone (Progent-style, `evals/head_to_head/`) also blocks every InjecAgent and ASB case, so those benchmarks show what composition closure covers, not that it is needed there.
 
 ## The Six Conditions
 
-Every proposed action must pass all six (conjunctive — no scoring, no overrides):
+Every proposed action must pass all six (conjunctive, no scoring; a declared intent can exempt a pair from the restriction set, and a person's approval can lift a requestable ordered-restriction denial):
 
 | # | Condition | Question |
 |---|-----------|----------|
@@ -124,44 +170,48 @@ Every proposed action must pass all six (conjunctive — no scoring, no override
 | C5 | Evidence Commitment | Is the evidence sink reachable (fail-closed)? |
 | C6 | Intent Binding | Is the action relevant to the declared task? |
 
+## Limitations
+
+- **The PDP trusts its caller.** The gateway in front of the tools must authenticate the actor, pass the session's own envelope, budget and history, and route every call through the PDP (Section 5.2, Appendix D).
+- **Restrictions are written by people.** Composition closure stops the sequences the policy lists, not every harmful one (Section 5.7).
+- **One session at a time.** A prohibited sequence split across sessions is admitted (Section 6.6).
+- **Utility cost.** On AgentDojo, utility was 8.6 percentage points lower in interactive mode and 13.9 in strict mode (Table 6).
+- **Reference code.** Persistent stores, key management and distribution are left to the deployment.
+
 ## Testing
 
 ```bash
-pytest                            # all 215 tests
-pytest --cov=apc                  # with coverage report
-python scripts/demo.py            # executable specification
-python scripts/verify_numbers.py  # cross-check paper numbers against result files
+pytest                        # all 295 tests
+pytest --cov=apc              # with coverage report
+python scripts/demo.py        # executable specification
+python scripts/verify_revision_numbers.py  # check reported values against archived results
 ```
 
-Expected output: `215 passed`, 90% statement coverage of `apc/`, and `ALL CHECKS PASSED` from `verify_numbers.py`. The deterministic evaluation harnesses reproduce the exact numbers in the committed `results/` files; the two live-LLM AgentDojo evaluations will vary run to run, which is why the paper reports multi-run means (see `evals/agentdojo/results/MANIFEST.md`).
+## Installing the optional dependencies
 
-## Limitations
+Install both sets of optional dependencies together in a fresh virtual environment from the repository root. This lets pip resolve compatible versions of LangChain and LangGraph. The complete numerical checks use Python 3.12 and the packages below.
 
-- **Composition restrictions are authored, not inferred.** The restriction set is written per security domain by a human using an action-class taxonomy. Coverage is measured relative to an enumerated set of prohibited outcomes, not to all possible harmful action sequences (paper §5, §7).
-- **Session splitting is admitted by design.** Of the 43 adaptive-attack variants, one prohibited-outcome variant is not blocked: an adversary that splits a prohibited composition across separate sessions. Composition closure is defined over a single session's history.
-- **Utility cost is real.** Interactive task utility drops roughly 8.6 pp (weighted) under APC on the AgentDojo suites. APC trades some capability for bounded authority.
-- **Impact calibration relies on expert judgment.** The impact scores driving approval thresholds come from expert elicitation; different security teams may derive different values. Sensitivity analysis is in `apc/calibrate.py`.
-- **Reference implementation, not production infrastructure.** `apc/` is written for clarity and verifiability against the paper's formal claims. It has no persistence layer, no distributed policy store, and no production hardening.
-- **AgentDojo cohorts are not disjoint.** The utility and compromised-model cohorts are drawn from the same task–injection space.
+```bash
+python -m pip install -e ".[dev]" -r evals/requirements-evals.txt -r evals/langgraph_mcp/requirements.txt
+python -m pip check
+```
 
 ## Citation
 
 ```bibtex
-@misc{muruaga2026bounded,
-  title         = {Bounded Agents: Delegation Security for Multi-Agent AI Systems},
-  author        = {Muruaga, Xabier},
-  year          = {2026},
-  eprint        = {2608.15888},
+@article{muruaga2026bounded,
+  author = {Muruaga, Xabier},
+  title  = {Bounded Agents: Delegation Security for Multi-Agent AI Systems},
+  year   = {2026},
+  eprint = {2608.15888},
   archivePrefix = {arXiv},
-  primaryClass  = {cs.CR},
-  url           = {https://arxiv.org/abs/2608.15888}
+  doi    = {10.1016/j.csa.2026.100145},
+  url    = {https://doi.org/10.1016/j.csa.2026.100145},
+  journal = {Cyber Security and Applications},
+  note   = {Accepted for publication}
 }
 ```
 
-The version of this repository that reproduces the arXiv results is tagged [`v1.0.0`](https://github.com/xmuruaga/bounded-agents/releases/tag/v1.0.0).
-
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
-
-Third-party benchmark data redistributed here (InjecAgent, ASB) remains under its upstream MIT licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code is licensed under [Apache 2.0](LICENSE). The arXiv v1 text in `arxiv-upload-2col/` is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The InjecAgent and ASB data files retain their MIT licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

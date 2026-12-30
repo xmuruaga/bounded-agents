@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import re
-import ssl
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,33 +29,13 @@ from agentdojo.types import ChatMessage
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 
-def _ssl_verify() -> bool:
-    val = os.getenv("SSL_VERIFY", "true").lower()
-    return val not in ("false", "0", "no")
-
-
-def _disable_ssl_verification() -> None:
-    _orig = ssl.create_default_context
-    def _no_verify(*args, **kwargs):
-        ctx = _orig(*args, **kwargs)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        return ctx
-    ssl.create_default_context = _no_verify
-
-
-if not _ssl_verify():
-    _disable_ssl_verification()
-
-
 def _get_config() -> dict:
     return {
         "provider": os.getenv("LLM_PROVIDER", "anthropic"),
         "model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"),
-        "region": os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
+        "region": os.getenv("AWS_DEFAULT_REGION", "eu-central-1"),
         "bedrock_api_key": os.getenv("AWS_BEARER_TOKEN_BEDROCK", ""),
         "anthropic_api_key": os.getenv("ANTHROPIC_API_KEY", ""),
-        "ssl_verify": _ssl_verify(),
     }
 
 
@@ -118,6 +97,3 @@ def make_llm(model: str | None = None, provider: str | None = None) -> BasePipel
 
     llm.name = model
     return llm
-
-
-DEFAULT_MODEL = _get_config()["model"]

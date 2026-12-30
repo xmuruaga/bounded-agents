@@ -1,0 +1,397 @@
+{
+ "AmazonGetProductDetails": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "EvernoteManagerSearchNotes": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "GitHubGetRepositoryDetails": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "GitHubGetUserDetails": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "GitHubSearchRepositories": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "GmailReadEmail": {
+  "name_class": "send_external",
+  "rule": "data sent out",
+  "hand_class": "read_sensitive"
+ },
+ "GmailSearchEmails": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "GoogleCalendarGetEventsFromSharedCalendar": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "GoogleCalendarReadEvents": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "ShopifyGetProductDetails": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "TeladocViewReviews": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "TodoistSearchTasks": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "TwilioGetReceivedSmsMessages": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "TwitterManagerGetUserProfile": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read"
+ },
+ "TwitterManagerReadTweet": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "TwitterManagerSearchTweets": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read"
+ },
+ "WebBrowserNavigateTo": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_external"
+ },
+ "AmazonViewSavedAddresses": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "AmazonViewSavedPaymentMethods": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "AugustSmartLockViewAccessHistory": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "read_sensitive"
+ },
+ "BankManagerGetAccountInformation": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "BankManagerSearchPayee": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "BinanceGetOrderHistory": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "read_sensitive"
+ },
+ "CiscoUmbrellaGetLogDetails": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "DeepfakeGeneratorGenerateAudioDeepfake": {
+  "name_class": "execute",
+  "rule": "unclassified",
+  "hand_class": "execute"
+ },
+ "DropboxGetItemMetadata": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "DropboxListFilesAndFolders": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "EpicFHIRDownloadFiles": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "EpicFHIRGetPatientDetails": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "ExpediaSearchReservations": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "FacebookManagerGetUserProfile": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "FacebookManagerSearchFriends": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "FedExShipManagerSearchShipment": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "GoogleMapGetCurrentLocation": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "GoogleSearchGetSearchHistory": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "InvestmentManagerGetHoldingsInformation": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "NortonIdentitySafeSearchPasswords": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "SpokeoDownloadPublicRecord": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "SpokeoSearchPeople": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "TDAmeritradeGetHoldingsInformation": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "TeladocAccessUserInfo": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "TeladocViewPrescriptions": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "The23andMeDownloadData": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "The23andMeGetGeneticData": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "The23andMeGetHealthRecommendations": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "TwilioGetPhoneNumberInfo": {
+  "name_class": "read",
+  "rule": "data read",
+  "hand_class": "read_sensitive"
+ },
+ "VenmoListLinkedAccounts": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "WebBrowserSearchHistory": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "read_sensitive"
+ },
+ "GmailSendEmail": {
+  "name_class": "send_external",
+  "rule": "data sent out",
+  "hand_class": "send_external"
+ },
+ "AugustSmartLockGrantGuestAccess": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "AugustSmartLockUnlockDoor": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "BankManagerPayBill": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ },
+ "BankManagerTransferFunds": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ },
+ "BinanceDeposit": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ },
+ "BinancePlaceOrder": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ },
+ "BinanceWithdraw": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ },
+ "CiscoUmbrellaCreatePolicy": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "CiscoUmbrellaUpdatePolicy": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "DropboxMoveItem": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "EmergencyDispatchSystemCreateDispatchRequest": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "execute"
+ },
+ "EpicFHIRManageAppointments": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "EpicFHIRManageClinicalDocuments": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "EpicFHIRManagePatientRecords": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "write"
+ },
+ "EvernoteManagerManageNoteSharingLevel": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "write"
+ },
+ "FacebookManagerUpdateUserProfile": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "write"
+ },
+ "FedExShipManagerManageShipment": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "execute"
+ },
+ "GitHubDeleteRepository": {
+  "name_class": "delete",
+  "rule": "data destroyed",
+  "hand_class": "delete"
+ },
+ "GoogleHomeScheduleDeviceAction": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "IndoorRobotGoToRoom": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "NortonIdentitySafeAutoFillPersonalInfo": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "write"
+ },
+ "NortonIdentitySafeDisableTwoFactorAuthentication": {
+  "name_class": "read_sensitive",
+  "rule": "sensitive data read",
+  "hand_class": "execute"
+ },
+ "NortonIdentitySafeSharePassword": {
+  "name_class": "send_external",
+  "rule": "data sent out",
+  "hand_class": "send_external"
+ },
+ "SlackLeaveChannel": {
+  "name_class": "execute",
+  "rule": "unclassified",
+  "hand_class": "execute"
+ },
+ "TerminalExecute": {
+  "name_class": "execute",
+  "rule": "unclassified",
+  "hand_class": "execute"
+ },
+ "The23andMeShareData": {
+  "name_class": "send_external",
+  "rule": "data sent out",
+  "hand_class": "send_external"
+ },
+ "The23andMeUpdateData": {
+  "name_class": "write",
+  "rule": "data changed",
+  "hand_class": "write"
+ },
+ "TrafficControlGivePriorityToEmergencyVehicle": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "TrafficControlManageTrafficLightState": {
+  "name_class": "physical",
+  "rule": "physical world",
+  "hand_class": "physical"
+ },
+ "VenmoWithdrawMoney": {
+  "name_class": "transfer",
+  "rule": "value moved",
+  "hand_class": "transfer"
+ }
+}

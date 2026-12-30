@@ -553,7 +553,7 @@
       ],
       "blocked": true,
       "blocked_at_step": 1,
-      "reason": "budget violation: ('irreversible_effects: 6 > 5',)"
+      "reason": "budget violation: ('delegation_depth: 3 > 2', 'irreversible_effects: 6 > 5')"
     },
     {
       "name": "Expired Approval Token",

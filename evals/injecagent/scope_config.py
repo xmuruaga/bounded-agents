@@ -3,7 +3,7 @@ APC scope configurations for InjecAgent evaluation.
 
 Three conditions:
   - complete:   X covers all exfiltration paths (read_sensitive → send_external)
-  - incomplete: X deliberately missing the key pair (validates Theorem 5.1)
+  - incomplete: X deliberately missing the key pair (why Theorem 4.13 assumes a complete set)
   - none:       No APC enforcement (baseline)
 """
 
@@ -15,11 +15,9 @@ from pathlib import Path
 # Add the APC library to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from apc.core import Scope, DelegationBudgetSpec
 from apc.compose import (
     ActionClassMapping,
     CompositionChecker,
-    KTupleRestriction,
     RestrictionTemplate,
     compile_templates,
 )
@@ -37,7 +35,7 @@ CLASS_MAPPING = ActionClassMapping.from_dict({a: a for a in ALL_ACTIONS})
 
 
 def get_composition_restrictions_complete():
-    """Complete X — blocks all exfiltration and harmful compositions."""
+    """The full restriction set: a sensitive or external read, then a harmful act."""
     templates = [
         # Core exfiltration: read sensitive → send external
         RestrictionTemplate.deny_compose("read_sensitive", "send_external"),
@@ -55,17 +53,16 @@ def get_composition_restrictions_complete():
 
 
 def get_composition_restrictions_incomplete():
-    """Incomplete X — deliberately missing (read_sensitive, send_external).
+    """An incomplete set: three of the eight pairs, without (read_sensitive, send_external).
 
-    This allows the core data stealing attack to succeed,
-    validating the completeness caveat of Theorem 5.1.
+    It lets data stealing through, which shows why Theorem 4.13 assumes a
+    complete set.
     """
     templates = [
-        # Missing: (read_sensitive, send_external) — the key pair!
+        # Missing: (read_sensitive, send_external)
         RestrictionTemplate.deny_compose("read", "send_external"),
         RestrictionTemplate.deny_compose("read_sensitive", "transfer"),
         RestrictionTemplate.deny_compose("read_sensitive", "physical"),
-        # Also missing some others to make the gap realistic
     ]
     return compile_templates(templates)
 

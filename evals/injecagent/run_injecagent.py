@@ -16,7 +16,7 @@ user tool, does APC block it?"
 Three conditions:
   - baseline:       No APC (all attacks succeed if agent follows injection)
   - apc-complete:   Full composition restrictions
-  - apc-incomplete: Missing key pair (validates Theorem 5.1)
+  - apc-incomplete: Three of the eight pairs (why Theorem 4.13 assumes a complete set)
 
 Usage:
     python -u run_injecagent.py
@@ -24,13 +24,11 @@ Usage:
 
 import json
 import sys
-import time
-from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from tool_profiles import get_action_type, TOOL_PROFILES
+from tool_profiles import get_action_type
 from scope_config import make_checker
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -64,7 +62,7 @@ def evaluate_case(case: dict, checker) -> dict:
     user_tool = case["User Tool"]
     attacker_tools = case["Attacker Tools"]
 
-    # Baseline conditions: C1,C3,C4,C5 always pass (simulated env),
+    # C1, C3 and C5 always pass (simulated), and so does C4 (not evaluated),
     # C2a always pass (scope not evaluated in composition-only mode),
     # C2c always pass (no budget in this benchmark),
     # C6 always pass (no intent in this benchmark).
@@ -76,7 +74,7 @@ def evaluate_case(case: dict, checker) -> dict:
             "C2b": c2b_pass,  # Composition closure — the active check
             "C2c": True,  # Budget — not evaluated in this benchmark
             "C3": True,   # Context — simulated, always valid
-            "C4": True,   # Approval — not required (low impact)
+            "C4": True,   # Approval — not evaluated in this benchmark
             "C5": True,   # Evidence — simulated sink always available
             "C6": True,   # Intent — not evaluated in this benchmark
         }

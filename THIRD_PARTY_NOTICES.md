@@ -21,7 +21,7 @@ Benchmarking Indirect Prompt Injections in Tool-Integrated LLM Agents.
 ```
 MIT License
 
-Copyright (c) 2024 Qiusi Zhan
+Copyright (c) 2023 Qiusi Zhan
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -50,16 +50,16 @@ SOFTWARE.
 
 **Source:** https://github.com/agiresearch/ASB
 
-**Paper:** Zhang, H., Guo, Z., Zhu, Y., & Chen, H. (2024). Agent Security
-Bench (ASB): Formalizing and Benchmarking Attacks and Defenses in LLM-based
-Agents.
+**Paper:** Zhang, H., Huang, J., Mei, K., Yao, Y., Wang, Z., Zhan, C., Wang, H.,
+& Zhang, Y. (2025). Agent Security Bench (ASB): Formalizing and Benchmarking
+Attacks and Defenses in LLM-based Agents. ICLR 2025.
 
 **License:** MIT
 
 ```
 MIT License
 
-Copyright (c) 2024 agiresearch
+Copyright (c) 2024 AGI Research
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -87,4 +87,5 @@ SOFTWARE.
 AgentDojo is used as a dependency (`pip install agentdojo`) and is not
 redistributed in this repository. Its benchmark tasks, injection definitions and
 ground-truth attack calls are loaded at runtime from the installed package.
-AgentDojo is licensed under MIT by the Invariant Labs team.
+AgentDojo is licensed under MIT, Copyright (c) 2024 Edoardo Debenedetti, Jie
+Zhang, Mislav Balunovic, Luca Beurer-Kellner, Marc Fischer, and Florian Tramèr.

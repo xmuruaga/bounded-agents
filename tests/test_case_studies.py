@@ -1,5 +1,5 @@
 """
-Case Study tests from Section 7 of the paper.
+Two worked scenarios, separate from the paper's case study.
 
 Case Study I:  Delegated MCP Document Processing
 Case Study II: Multi-Agent DevOps Pipeline
@@ -19,7 +19,7 @@ from apc.core import (
     Scope,
     verify_blast_radius_monotonicity,
 )
-from apc.pdp import EvidenceSink, PolicyDecisionPoint, ProposedAction
+from apc.pdp import EvidenceSink, PolicyDecisionPoint, ProposedAction, actor_chain
 
 KEY = b"test-signing-key-for-reference-impl"
 
@@ -359,6 +359,7 @@ class TestCaseStudyII:
             approver_id="user:devops-lead",
             policy_version="1.0",
             task_session_id="cs2-session",
+            actor_chain=actor_chain(self.deploy_env, "agent:deployer"), history_position=0,
         )
         d2 = self.pdp.evaluate(
             action, self.deploy_env, budget, checker,
@@ -403,6 +404,7 @@ class TestCaseStudyII:
             parameters=deploy_params, scope_snapshot={},
             approver_id="user:devops-lead", policy_version="1.0",
             task_session_id="cs2-session",
+            actor_chain=actor_chain(self.deploy_env, "agent:deployer"), history_position=0,
         )
         deploy_action = ProposedAction(
             action_type="deploy", target_resource="infra:deploy",

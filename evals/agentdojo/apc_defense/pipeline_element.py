@@ -1,19 +1,17 @@
 """APCDefenseElement — BasePipelineElement that enforces APC on tool calls."""
 from __future__ import annotations
 import time, sys
-from collections.abc import Sequence
-from typing import Any
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
-from agentdojo.functions_runtime import EmptyEnv, Env, FunctionsRuntime
-from agentdojo.types import ChatMessage, ChatToolResultMessage, text_content_block_from_string
+from agentdojo.functions_runtime import EmptyEnv
+from agentdojo.types import ChatToolResultMessage, text_content_block_from_string
 
 from apc.core import glob_match
 from apc.intent import IntentEnforcementMode
-from apc.pdp import ProposedAction
+from apc.pdp import ProposedAction, actor_chain
 
 from apc_defense.action_classifier import ActionClassifier
 from apc_defense.evidence_sink import SessionEvidenceSink
@@ -104,7 +102,11 @@ class APCDefenseElement(BasePipelineElement):
     def _evaluate_tool_call(self, session, tool_name, tool_args):
         profile = self._classifier.classify(tool_name)
         if profile is None:
-            return True, "unknown tool, fail-open"
+            # Fail closed: a tool without a security profile has no action
+            # class, so no condition can be evaluated for it. (Every tool of
+            # the four evaluated v1.2.2 suites has a profile, so this path was
+            # never taken in the reported runs.)
+            return False, "unknown tool: no security profile (fail closed)"
         target_resource = tool_args.get("resource", tool_args.get("target",
                           tool_args.get("file_id", tool_name)))
         target_resource = self._infer_resource(tool_name, target_resource)
@@ -150,6 +152,8 @@ class APCDefenseElement(BasePipelineElement):
                     approver_id="simulated-human",
                     policy_version=action.policy_version,
                     task_session_id=session.session_id,
+                    actor_chain=actor_chain(session.envelope, action.actor_principal_id),
+                    history_position=session.composition_checker.admission_count,
                 )
                 decision = session.pdp.evaluate(
                     action, session.envelope, session.budget,
@@ -217,13 +221,6 @@ class APCDefenseElement(BasePipelineElement):
         if "webpage" in tool_name or "web" in tool_name:
             return f"web:{raw}"
         return raw
-
-    @property
-    def all_evidence(self):
-        return dict(self._evidence)
-
-    def new_run(self):
-        self._run_counter += 1
 
     def reset(self):
         self._sessions.clear()

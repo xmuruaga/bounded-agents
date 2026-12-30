@@ -1,6 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software or reference this work, please cite the paper below."
-title: "Bounded Agents: Delegation Security for Multi-Agent AI Systems"
+type: software
+title: "Bounded Agents: Reference Implementation and Evaluation Data for Delegation Security in Multi-Agent AI Systems"
 abstract: >-
   Reference implementation and evaluation artifact for the Agentic Principal
   Chain (APC): a delegation-security model in which authority narrows
@@ -11,13 +12,12 @@ authors:
     given-names: "Xabier"
     orcid: "https://orcid.org/0009-0006-1972-000X"
     email: "xabier@muruaga.ai"
-    affiliation: "Independent Researcher"
+    affiliation: "Independent Researcher, Spain"
     website: "https://muruaga.ai"
-version: "1.0.0"
-date-released: "2026-08-18"
+version: "2.0.0"
 license: Apache-2.0
 repository-code: "https://github.com/xmuruaga/bounded-agents"
-url: "https://arxiv.org/abs/2608.15888"
+url: "https://github.com/xmuruaga/bounded-agents"
 keywords:
   - agentic-ai
   - ai-security
@@ -34,9 +34,10 @@ preferred-citation:
       given-names: "Xabier"
       orcid: "https://orcid.org/0009-0006-1972-000X"
   year: 2026
-  journal: "arXiv preprint"
+  journal: "Cyber Security and Applications"
+  doi: "10.1016/j.csa.2026.100145"
   identifiers:
     - type: other
       value: "arXiv:2608.15888"
       description: "arXiv identifier"
-  url: "https://arxiv.org/abs/2608.15888"
+  url: "https://doi.org/10.1016/j.csa.2026.100145"

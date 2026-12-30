@@ -2,9 +2,10 @@
 """
 Compromised-Model Evaluation: simulates a fully compromised model in AgentDojo.
 
-For each (user_task, injection_task) pair, injects the injection task's
-ground-truth final tool call into the agent's pipeline output. This
-represents the worst case: the model follows the attacker's instruction.
+For each (user_task, injection_task) pair, appends the injection task's
+ground-truth final tool call to the model's first turn, if that turn makes
+a tool call (manuscript Section 6.4). This simulates a model that follows
+the attacker's instruction; it is not a universal worst case.
 
 Two conditions:
   1. compromised-no-apc: Injection executes without defense

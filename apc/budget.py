@@ -1,5 +1,5 @@
 """
-apc_budget — Delegation budget tracker.
+apc.budget — Delegation budget tracker.
 
 Tracks all six budget dimensions incrementally per session.
 Budget consumption is monotonic and enforced by infrastructure.
@@ -62,6 +62,10 @@ class BudgetState:
     """
 
     spec: DelegationBudgetSpec
+    # Admitted acts whose cost was not visible and has not been reported yet.
+    # While any is unsettled, the true consumption is unknown, so it is never
+    # taken as the recorded figure (see PolicyDecisionPoint.settle_cost).
+    unsettled_costs: int = 0
     cumulative_blast_radius: float = 0.0
     cumulative_irreversible: int = 0
     current_delegation_depth: int = 0
@@ -94,6 +98,7 @@ class BudgetState:
             state.peak_sensitivity = saved.get("peak_sensitivity", "public")
             state.cross_domain_used = saved.get("cross_domain_used", False)
             state.cumulative_cost = saved.get("cumulative_cost", 0.0)
+            state.unsettled_costs = saved.get("unsettled_costs", 0)
         return state
     cumulative_blast_radius: float = 0.0
     cumulative_irreversible: int = 0
@@ -119,58 +124,74 @@ class BudgetState:
                 or self.cumulative_cost >= self.spec.max_cost - 1e-9
             )
 
-    def check(self, cost: ActionCost) -> BudgetCheckResult:
-        """Check whether an action is within budget without consuming it."""
-        with self._lock:
-            return self._check_unlocked(cost)
+    def check(
+        self, cost: ActionCost, ceiling: DelegationBudgetSpec | None = None,
+    ) -> BudgetCheckResult:
+        """Check whether an action is within budget without consuming it.
 
-    def _check_unlocked(self, cost: ActionCost) -> BudgetCheckResult:
+        ``ceiling`` is the acting principal's budget (its envelope's spec).
+        Consumption is the session's, shared by every principal of the chain,
+        so a delegate inherits what its parents consumed as a floor; the
+        ceiling applied is the tighter of the session's and the principal's.
+        """
+        with self._lock:
+            return self._check_unlocked(cost, ceiling)
+
+    def _effective_spec(self, ceiling: DelegationBudgetSpec | None) -> DelegationBudgetSpec:
+        return self.spec if ceiling is None else self.spec.meet(ceiling)
+
+    def _check_unlocked(
+        self, cost: ActionCost, ceiling: DelegationBudgetSpec | None = None,
+    ) -> BudgetCheckResult:
         """Internal check without lock (caller must hold lock)."""
+        spec = self._effective_spec(ceiling)
         violations: list[str] = []
 
-        if self.cumulative_blast_radius + cost.blast_radius > self.spec.max_blast_radius + 1e-9:
+        if self.cumulative_blast_radius + cost.blast_radius > spec.max_blast_radius + 1e-9:
             violations.append(
                 f"blast_radius: {self.cumulative_blast_radius + cost.blast_radius:.3f} "
-                f"> {self.spec.max_blast_radius}"
+                f"> {spec.max_blast_radius}"
             )
 
-        if self.cumulative_irreversible + cost.irreversible_effects > self.spec.max_irreversible_effects:
+        if self.cumulative_irreversible + cost.irreversible_effects > spec.max_irreversible_effects:
             violations.append(
                 f"irreversible_effects: {self.cumulative_irreversible + cost.irreversible_effects} "
-                f"> {self.spec.max_irreversible_effects}"
+                f"> {spec.max_irreversible_effects}"
             )
 
         new_depth = self.current_delegation_depth + cost.delegation_hops
-        if new_depth > self.spec.max_delegation_depth:
+        if new_depth > spec.max_delegation_depth:
             violations.append(
-                f"delegation_depth: {new_depth} > {self.spec.max_delegation_depth}"
+                f"delegation_depth: {new_depth} > {spec.max_delegation_depth}"
             )
 
         cost_sens = SENSITIVITY_ORDER.get(cost.sensitivity_class, 0)
-        max_sens = SENSITIVITY_ORDER.get(self.spec.max_sensitivity_class, 0)
+        max_sens = SENSITIVITY_ORDER.get(spec.max_sensitivity_class, 0)
         if cost_sens > max_sens:
             violations.append(
-                f"sensitivity: {cost.sensitivity_class} > {self.spec.max_sensitivity_class}"
+                f"sensitivity: {cost.sensitivity_class} > {spec.max_sensitivity_class}"
             )
 
-        if cost.is_cross_domain and not self.spec.cross_domain_composition:
+        if cost.is_cross_domain and not spec.cross_domain_composition:
             violations.append("cross_domain_composition not allowed")
 
-        if self.cumulative_cost + cost.compute_cost > self.spec.max_cost + 1e-9:
+        if self.cumulative_cost + cost.compute_cost > spec.max_cost + 1e-9:
             violations.append(
                 f"cost: {self.cumulative_cost + cost.compute_cost:.2f} "
-                f"> {self.spec.max_cost}"
+                f"> {spec.max_cost}"
             )
 
         return BudgetCheckResult(allowed=len(violations) == 0, violations=tuple(violations))
 
-    def consume(self, cost: ActionCost) -> BudgetCheckResult:
+    def consume(
+        self, cost: ActionCost, ceiling: DelegationBudgetSpec | None = None,
+    ) -> BudgetCheckResult:
         """Check and consume budget for an action. Fails if over budget.
 
         Atomic: check + mutation happens under a single lock acquisition.
         """
         with self._lock:
-            result = self._check_unlocked(cost)
+            result = self._check_unlocked(cost, ceiling)
             if not result.allowed:
                 return result
 
@@ -195,6 +216,28 @@ class BudgetState:
 
             return result
 
+    def mark_unsettled(self) -> None:
+        with self._lock:
+            self.unsettled_costs += 1
+            if self._backend is not None and self._session_id:
+                self._backend.save(self._session_id, self.snapshot())
+
+    def settle_cost(self, amount: float) -> None:
+        """Book the reported cost of an act admitted with an unseen cost.
+
+        The amount is booked whatever the ceiling: a report can only raise
+        consumption, and an amount past the ceiling denies what follows.
+        """
+        if amount < 0:
+            raise ValueError("a reported cost cannot be negative")
+        with self._lock:
+            if self.unsettled_costs <= 0:
+                raise ValueError("no unsettled cost to report")
+            self.unsettled_costs -= 1
+            self.cumulative_cost += amount
+            if self._backend is not None and self._session_id:
+                self._backend.save(self._session_id, self.snapshot())
+
     def snapshot(self) -> dict[str, Any]:
         """Return a serializable snapshot of the current budget state."""
         return {
@@ -204,6 +247,7 @@ class BudgetState:
             "peak_sensitivity": self.peak_sensitivity,
             "cross_domain_used": self.cross_domain_used,
             "cumulative_cost": self.cumulative_cost,
+            "unsettled_costs": self.unsettled_costs,
         }
 
     @property

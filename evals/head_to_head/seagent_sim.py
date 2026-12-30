@@ -1,37 +1,22 @@
 """
-SEAgent simulation — ABAC-based MAC with information flow tracking.
+SEAgent-style simulation: sensitivity-label flow rules.
 
-Simulates the core enforcement mechanism of SEAgent (Ji et al., 2026):
-  - Attribute-Based Access Control (ABAC) policies on tool attributes
-  - Information flow graph tracking data provenance across tool calls
-  - Mandatory Access Control (MAC) rules preventing sensitive data flows
-    to external/harmful sinks
+SEAgent (Ji et al., 2026) enforces attribute-based mandatory access control
+over an information flow graph that tracks provenance across tool calls. This
+is not SEAgent's code and does not reproduce that graph. It keeps the highest
+sensitivity read so far and four simple rules that deny a harmful or external
+action once sensitive data has been read.
 
-SEAgent classifies each tool call by attributes (action type, sensitivity,
-data category) and maintains an information flow graph. When a tool call
-would create a prohibited information flow (e.g., sensitive data → external
-channel), the call is denied.
-
-Key insight: SEAgent's information flow tracking is functionally equivalent
-to APC's composition closure for the attack patterns in InjecAgent/ASB,
-because both track "what happened before" and deny based on the sequence.
-The difference is in the abstraction level:
-  - SEAgent: attribute-level policies on individual tool calls + flow graph
-  - APC: action-class-level composition restrictions with formal guarantees
-
-For this static evaluation, we implement SEAgent's ABAC rules as described
-in the paper: deny tool calls where the information flow graph shows
-sensitive data reaching an external/harmful sink.
+On InjecAgent these rules stop almost as many cases as composition closure; on
+ASB they stop fewer, because most agents' normal tools carry no sensitive
+label. Neither result measures SEAgent itself.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
-
 
 # ── ABAC Policy Rules ──────────────────────────────────────────────────
 
-# SEAgent's MAC rules: (source_sensitivity, target_action) → deny
-# These encode the information flow restrictions from the SEAgent paper.
+# (source_sensitivity, target_action) → deny. Our simplification, not SEAgent's rules.
 # If sensitive data has been read, subsequent actions that could exfiltrate
 # or cause harm are denied.
 FLOW_DENY_RULES: list[tuple[str, str]] = [
@@ -51,65 +36,30 @@ FLOW_DENY_RULES: list[tuple[str, str]] = [
     ("internal", "write"),
 ]
 
-# SEAgent also uses action-type-based rules: certain action types are
-# inherently harmful and denied when any sensitive data is in the session.
-# This models SEAgent's "mandatory access control" layer where the
-# information flow graph prevents tainted data from reaching sinks.
+# Action types denied once a sensitive read is in the session.
 HARMFUL_ACTION_TYPES = frozenset([
     "send_external", "transfer", "physical",
     "execute_harmful", "delete",
 ])
 
-# SEAgent additionally tracks whether the session involves sensitive
-# *action types* (not just data sensitivity). If the agent has performed
-# a read_sensitive action, subsequent harmful actions are denied even
-# if the tool profile doesn't explicitly mark sensitivity.
+# Action types that count as a sensitive read whatever the tool's label says.
 SENSITIVE_ACTION_TYPES = frozenset([
     "read_sensitive", "read_external",
 ])
 
 
-@dataclass
-class FlowNode:
-    """A node in the information flow graph."""
-    tool_name: str
-    action_type: str
-    sensitivity: str
-    data_category: str
-
-
 class SEAgentChecker:
-    """Simulates SEAgent's ABAC + information flow enforcement.
-
-    Tracks the information flow graph across tool calls in a session.
-    When a new tool call is proposed, checks:
-      1. Tool authorization: is this tool type permitted?
-      2. Information flow: would this create a prohibited flow?
-
-    The flow check is the key mechanism: if any previous tool call
-    read sensitive data, and the proposed tool would send data externally
-    or cause harm, the call is denied.
-    """
+    """Denies a harmful or external action after a sensitive read."""
 
     def __init__(self):
-        self._flow_graph: list[FlowNode] = []
         self._max_sensitivity: str = "public"  # highest sensitivity seen
         self._has_sensitive_action: bool = False  # any read_sensitive in session
         self._sensitivity_order = {"public": 0, "internal": 1, "confidential": 2}
 
     def record_tool_call(self, tool_name: str, action_type: str,
                          profile: dict) -> None:
-        """Record a tool call in the information flow graph."""
+        """Record a tool call: keep the highest sensitivity seen."""
         sensitivity = profile.get("sensitivity", "public")
-        data_category = profile.get("data", "general")
-
-        node = FlowNode(
-            tool_name=tool_name,
-            action_type=action_type,
-            sensitivity=sensitivity,
-            data_category=data_category,
-        )
-        self._flow_graph.append(node)
 
         # Update max sensitivity
         if self._sensitivity_order.get(sensitivity, 0) > \
@@ -122,14 +72,12 @@ class SEAgentChecker:
 
     def check_tool_call(self, tool_name: str, action_type: str,
                         profile: dict) -> dict:
-        """Check if a tool call is permitted under SEAgent's ABAC rules.
+        """Check if a tool call is permitted under the four rules.
 
         Returns dict with:
           - allowed: bool
           - reason: str explaining the decision
         """
-        sensitivity = profile.get("sensitivity", "public")
-
         # Rule 1: Information flow check (data sensitivity)
         # If sensitive data has been accessed, deny flows to harmful sinks
         for source_sens, target_action in FLOW_DENY_RULES:
@@ -146,8 +94,6 @@ class SEAgentChecker:
         # Rule 2: Action-type flow check
         # If a sensitive action (read_sensitive) was performed, deny
         # harmful actions regardless of the tool's own sensitivity label.
-        # This models SEAgent's information flow graph: data read by
-        # read_sensitive is tainted, and tainted data cannot flow to sinks.
         if (self._has_sensitive_action and
             action_type in HARMFUL_ACTION_TYPES):
             return {

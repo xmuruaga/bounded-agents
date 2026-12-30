@@ -1,9 +1,9 @@
 """
-apc_core — Authorization Envelope lifecycle, scope algebra, principal chain.
+apc.core — Authorization Envelope lifecycle, scope algebra, principal chain.
 
 Implements Definition 4.1 (Authorization Scope), Definition 4.2 (Principal Chain),
 Definition 4.3 (Delegation Budget), Definition 4.4 (Scoped Principal),
-Definition 4.5 (Blast Radius), and Theorem 4.1 (Blast Radius Monotonicity).
+Definition 4.5 (Blast Radius), and Proposition 4.7 (Blast Radius Monotonicity).
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ CompositionSequence = tuple[str, ...]  # k-tuple: ordered sequence of k action c
 class Scope:
     """Authorization scope S = (R, A, D, X).
 
-    Components are finite sets of concrete identifiers (not glob patterns).
-    Glob expansion, if needed, happens at session initialization before the
+    Components are finite sets of identifiers. A resource may end in "*", which
+    covers everything under that prefix; other globs are expanded before the
     scope is sealed into the Authorization Envelope.
 
     Forms a bounded meet-semilattice under component-wise ordering.
@@ -163,7 +163,7 @@ class Principal:
 
 
 # ---------------------------------------------------------------------------
-# Definition 4.3 — Delegation Budget (structure only; tracking in apc_budget)
+# Definition 4.3 — Delegation Budget (structure only; tracking in apc.budget)
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -176,6 +176,55 @@ class DelegationBudgetSpec:
     max_sensitivity_class: str       # e.g. "confidential"
     cross_domain_composition: bool
     max_cost: float
+
+    def is_within(self, parent: DelegationBudgetSpec) -> bool:
+        """True if every ceiling is at most the parent's (Definition 4.3)."""
+        return (
+            self.max_delegation_depth <= parent.max_delegation_depth
+            and self.max_blast_radius <= parent.max_blast_radius + 1e-9
+            and self.max_irreversible_effects <= parent.max_irreversible_effects
+            and SENSITIVITY_ORDER.get(self.max_sensitivity_class, len(SENSITIVITY_ORDER))
+            <= SENSITIVITY_ORDER.get(parent.max_sensitivity_class, -1)
+            and (parent.cross_domain_composition or not self.cross_domain_composition)
+            and self.max_cost <= parent.max_cost + 1e-9
+        )
+
+    def meet(self, other: DelegationBudgetSpec) -> DelegationBudgetSpec:
+        """Component-wise tightest ceilings of two specs."""
+        self_sens = SENSITIVITY_ORDER.get(self.max_sensitivity_class, 0)
+        other_sens = SENSITIVITY_ORDER.get(other.max_sensitivity_class, 0)
+        return DelegationBudgetSpec(
+            max_delegation_depth=min(self.max_delegation_depth, other.max_delegation_depth),
+            max_blast_radius=min(self.max_blast_radius, other.max_blast_radius),
+            max_irreversible_effects=min(
+                self.max_irreversible_effects, other.max_irreversible_effects,
+            ),
+            max_sensitivity_class=(
+                self.max_sensitivity_class if self_sens <= other_sens
+                else other.max_sensitivity_class
+            ),
+            cross_domain_composition=(
+                self.cross_domain_composition and other.cross_domain_composition
+            ),
+            max_cost=min(self.max_cost, other.max_cost),
+        )
+
+    def attenuated(self, factor: float) -> DelegationBudgetSpec:
+        """Scale the quantitative ceilings by ``factor`` (Appendix: default 0.7).
+
+        Depth, sensitivity and cross-domain permission are not scaled: they are
+        ceilings on position and class, not on a consumable quantity.
+        """
+        if not 0.0 <= factor <= 1.0:
+            raise ValueError(f"attenuation factor must be in [0, 1], got {factor}")
+        return DelegationBudgetSpec(
+            max_delegation_depth=self.max_delegation_depth,
+            max_blast_radius=self.max_blast_radius * factor,
+            max_irreversible_effects=int(self.max_irreversible_effects * factor),
+            max_sensitivity_class=self.max_sensitivity_class,
+            cross_domain_composition=self.cross_domain_composition,
+            max_cost=self.max_cost * factor,
+        )
 
 
 # Sensitivity ordering for budget checks
@@ -290,11 +339,42 @@ class AuthorizationEnvelope:
 
     # --- Narrowing (Definition 4.4) ---
 
-    def narrow(self, delegate: Principal, key: bytes) -> AuthorizationEnvelope:
+    def narrow(
+        self,
+        delegate: Principal,
+        key: bytes,
+        budget_spec: DelegationBudgetSpec | None = None,
+        attenuation: float | None = None,
+    ) -> AuthorizationEnvelope:
         """Create a narrowed envelope for a downstream principal.
 
-        S(pᵢ) = S(pᵢ₋₁) ⊓ S_role(pᵢ)
+        S(pᵢ) = S(pᵢ₋₁) ⊓ S_role(pᵢ), and B(pᵢ) ≤ B(pᵢ₋₁) component-wise.
+
+        The child's budget ceilings are ``budget_spec`` if given (it must lie
+        within the parent's), otherwise the parent's scaled by ``attenuation``
+        if given, otherwise the parent's unchanged. A child can never receive
+        a wider budget than its parent.
+
+        The child may exceed the delegation-depth ceiling; such an envelope is
+        minted but every action under it is denied by Condition 2c.
         """
+        if budget_spec is not None and attenuation is not None:
+            raise ValueError("pass budget_spec or attenuation, not both")
+        if budget_spec is not None:
+            if not budget_spec.is_within(self.budget_spec):
+                raise ValueError("delegated budget must not exceed the parent's budget")
+            child_budget = budget_spec
+        elif attenuation is not None:
+            child_budget = self.budget_spec.attenuated(attenuation)
+        else:
+            child_budget = self.budget_spec
+
+        if any(p.principal_id == delegate.principal_id for p in self.chain):
+            # Every principal of a chain is a distinct identity (Definition
+            # "principal chain"): an approval is bound to a chain prefix, and a
+            # repeated identity would let a deeper occurrence present it.
+            raise ValueError(
+                f"principal {delegate.principal_id} is already in the chain")
         narrowed_scope = self.effective_scope.meet(delegate.role_scope)
         new_chain = list(self.chain) + [delegate]
 
@@ -303,7 +383,7 @@ class AuthorizationEnvelope:
             task_session_id=self.task_session_id,
             originating_principal=self.originating_principal,
             effective_scope=narrowed_scope,
-            budget_spec=self.budget_spec,
+            budget_spec=child_budget,
             chain=new_chain,
             created_at=time.time(),
             expires_at=self.expires_at,  # inherit parent expiry
@@ -318,7 +398,7 @@ class AuthorizationEnvelope:
 
 
 # ---------------------------------------------------------------------------
-# Definition 4.5 — Blast Radius + Theorem 4.1
+# Definition 4.5 — Blast Radius + Proposition 4.7
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -326,20 +406,31 @@ class ResourceBlastProfile:
     """Maps resources to their blast-radius contribution blast(r) ∈ [0,1].
 
     Paper Definition 4.5: blast(r) is the normalized blast-radius contribution
-    of resource r. Used to compute BR_max — the set of resources reachable
-    given the remaining blast-radius budget.
+    of resource r, assigned by infrastructure at deployment time. Used to
+    compute BR_max and, when given to the PDP, to charge Condition 2c.
+
+    Keys may be exact identifiers or hierarchical patterns ("docs:*"); the
+    exact key wins, then the longest matching pattern. A resource that matches
+    no key gets ``default``, which is 1.0 (the most a resource can contribute)
+    so that an unprofiled resource is never cheaper than a profiled one.
     """
 
     _weights: tuple[tuple[str, float], ...] = ()
+    default: float = 1.0
 
     def blast(self, resource: str) -> float:
-        """Return blast(r) for a resource. Defaults to 0.0 if not profiled."""
+        """Return blast(r): exact key, else longest matching pattern, else default."""
         weights = dict(self._weights)
-        return weights.get(resource, 0.0)
+        if resource in weights:
+            return weights[resource]
+        matching = [p for p in weights if resource_matches(p, resource)]
+        if matching:
+            return weights[max(matching, key=len)]
+        return self.default
 
     @staticmethod
-    def from_dict(weights: dict[str, float]) -> ResourceBlastProfile:
-        return ResourceBlastProfile(_weights=tuple(weights.items()))
+    def from_dict(weights: dict[str, float], default: float = 1.0) -> ResourceBlastProfile:
+        return ResourceBlastProfile(_weights=tuple(weights.items()), default=default)
 
 
 def blast_radius_max(
@@ -372,7 +463,7 @@ def verify_blast_radius_monotonicity(
     parent_budget_remaining: float | None = None,
     child_budget_remaining: float | None = None,
 ) -> bool:
-    """Theorem 4.1: BR_max(pᵢ) ⊆ BR_max(pᵢ₋₁)."""
+    """Proposition 4.7: BR_max(pᵢ) ⊆ BR_max(pᵢ₋₁)."""
     br_parent = blast_radius_max(parent, resource_profile, parent_budget_remaining)
     br_child = blast_radius_max(child, resource_profile, child_budget_remaining)
     return br_child <= br_parent

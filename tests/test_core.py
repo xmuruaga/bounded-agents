@@ -1,4 +1,4 @@
-"""Tests for apc_core — scope algebra, envelope, blast radius."""
+"""Tests for apc.core — scope algebra, envelope, blast radius."""
 
 from apc.core import (
     AuthorizationEnvelope,
@@ -123,7 +123,7 @@ class TestEnvelope:
 
 
 class TestBlastRadius:
-    """Definition 4.5 and Theorem 4.1."""
+    """Definition 4.5 and Proposition 4.7 (blast-radius monotonicity)."""
 
     def test_blast_radius_bounded_by_scope(self, envelope):
         br = blast_radius_max(envelope)
@@ -190,7 +190,7 @@ class TestBlastRadius:
         assert br_zero == frozenset()  # 0.05 > 0.0
 
     def test_blast_radius_monotonicity_with_profile(self):
-        """Theorem 4.1 with real per-resource blast weights."""
+        """Proposition 4.7 with real per-resource blast weights."""
         parent_scope = Scope(
             frozenset({"db:prod", "db:staging", "docs:x"}),
             frozenset({"read"}),

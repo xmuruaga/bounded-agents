@@ -2,15 +2,17 @@
 """
 Latency benchmark for the APC reference implementation.
 
-Verifies the quantitative claims in the paper (Appendix A.7):
-  - Full admissibility evaluation: <0.5 ms p99
-  - Composition closure check:    <0.03 ms p99
-  - Envelope narrowing:           <0.24 ms p99
+Two protocols:
+  --protocol appendix-d   the measurement protocol of the revised manuscript's
+                          Appendix C (the figures of Section 6.7 come from
+                          evals/latency/results/latency_revision_linux.json)
+  --protocol legacy       (default) the arXiv v1 check of three p99 bounds
+                          (v1 Appendix A.7); it measures the deny path and
+                          does not reproduce the revised figures
 
 Usage:
-  python scripts/benchmark_latency.py
-  python scripts/benchmark_latency.py --iterations 10000 --warmup 500
-  python scripts/benchmark_latency.py --json
+  python scripts/benchmark_latency.py --protocol appendix-d --output /tmp/latency.json
+  python scripts/benchmark_latency.py            # legacy check
 
 Results are hardware-dependent; paper claims were measured on commodity x86-64.
 """
@@ -34,14 +36,14 @@ from apc.compose import (
 )
 from apc.budget import BudgetState
 from apc.approval import ApprovalStore
-from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink
+from apc.pdp import PolicyDecisionPoint, ProposedAction, EvidenceSink, actor_chain
 from apc.calibrate import ImpactWeights
 
 SIGNING_KEY = b"benchmark-key-do-not-use-in-production"
 
 
 # ---------------------------------------------------------------------------
-# Fixture builders — match actual constructor signatures
+# Fixture builders
 # ---------------------------------------------------------------------------
 
 def make_scope() -> Scope:
@@ -223,9 +225,9 @@ def benchmark_envelope_narrowing(iterations: int, warmup: int) -> dict:
 # ---------------------------------------------------------------------------
 
 PAPER_CLAIMS = {
-    "full_evaluation":    ("p99_ms", 0.5,  "<0.5 ms p99  (Appendix A.7)"),
-    "composition_check":  ("p99_ms", 0.03, "<0.03 ms p99 (Appendix A.7)"),
-    "envelope_narrowing": ("p99_ms", 0.24, "<0.24 ms p99 (Appendix A.7)"),
+    "full_evaluation":    ("p99_ms", 0.5,  "<0.5 ms p99  (arXiv v1, Appendix A.7)"),
+    "composition_check":  ("p99_ms", 0.03, "<0.03 ms p99 (arXiv v1, Appendix A.7)"),
+    "envelope_narrowing": ("p99_ms", 0.24, "<0.24 ms p99 (arXiv v1, Appendix A.7)"),
 }
 
 
@@ -243,7 +245,7 @@ def check_claim(name: str, result: dict) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Verify APC latency claims from the paper (Appendix A.7)."
+        description="APC latency benchmark: --protocol appendix-d reproduces the revised manuscript's Appendix C; the default legacy mode checks the arXiv v1 bounds."
     )
     parser.add_argument("--iterations", type=int, default=5000,
                         help="Timed iterations (default: 5000)")
@@ -252,8 +254,9 @@ def main() -> int:
     parser.add_argument("--json", action="store_true",
                         help="Print full results as JSON")
     parser.add_argument("--protocol", choices=["legacy", "appendix-d"], default="legacy",
-                        help="'appendix-d' reproduces the documented measurement "
-                             "protocol (20k iterations, 500 warmup, 5 repetitions, "
+                        help="'appendix-d' reproduces the measurement protocol of the "
+                             "revised manuscript's Appendix C (named after its earlier "
+                             "Appendix D; 20k iterations, 500 warmup, 5 repetitions, "
                              "admit path enforced, session rebuilt at fixed intervals)")
     parser.add_argument("--repetitions", type=int, default=5,
                         help="Independent repetitions, appendix-d protocol (default: 5)")
@@ -271,7 +274,7 @@ def main() -> int:
             " ".join(["python", "scripts/benchmark_latency.py"] + sys.argv[1:]),
         )
 
-    print(f"\nAPC Latency Benchmark  —  verifying paper claims (Appendix A.7)")
+    print(f"\nAPC Latency Benchmark  —  legacy check of the arXiv v1 bounds (v1 Appendix A.7)")
     print(f"{'='*62}")
     print(f"Iterations: {args.iterations}   Warmup: {args.warmup}")
     print(f"{'='*62}\n")
@@ -279,7 +282,7 @@ def main() -> int:
     results = {}
     all_pass = True
 
-    print("1. Full six-condition admissibility evaluation")
+    print("1. Admissibility evaluation, mostly on the budget-exhausted path")
     r = benchmark_full_evaluation(args.iterations, args.warmup)
     results["full_evaluation"] = r
     print(f"   p50={r['p50_ms']:.4f} ms  p95={r['p95_ms']:.4f} ms  p99={r['p99_ms']:.4f} ms")
@@ -303,7 +306,8 @@ def main() -> int:
 
     print(f"{'='*62}")
     if all_pass:
-        print("ALL PAPER CLAIMS VERIFIED on this hardware")
+        print("All arXiv v1 bounds met on this hardware.")
+        print("For the admit path of the revised manuscript: --protocol appendix-d")
     else:
         print("WARNING: one or more claims not met on this hardware.")
         print("Claims were measured on commodity x86-64; results are hardware-dependent.")
@@ -316,7 +320,8 @@ def main() -> int:
 
 
 # ===========================================================================
-# Appendix D conformant protocol
+# Measurement protocol of the revised manuscript's Appendix C
+# (kept as 'appendix-d', its earlier name, so result files stay comparable)
 # ===========================================================================
 #
 # The legacy benchmarks above run a fixed action repeatedly against a single
@@ -325,7 +330,7 @@ def main() -> int:
 # actions and every later call returns on the "budget exhausted" fast path.
 # Those numbers therefore describe the deny path, not the admit path.
 #
-# This protocol implements what Appendix D of the paper documents:
+# This protocol implements what Appendix C of the revised manuscript documents:
 #   - 20,000 timed iterations after 500 warmup iterations
 #   - nearest-rank percentiles over the sorted sample
 #   - 5 independent repetitions; median reported, range across repetitions
@@ -336,8 +341,8 @@ def main() -> int:
 #   - aborts if any timed call fails to reach an admit decision
 #
 # Usage:
-#   python scripts/benchmark_latency.py --protocol appendix-d \
-#       --output evals/latency/results/latency_appendix_d.json
+#   python scripts/benchmark_latency.py --protocol appendix-d --output /tmp/latency.json
+#   (write to a scratch path; the committed files are the manuscript's evidence)
 
 import os
 import platform
@@ -376,7 +381,7 @@ def _headroom_budget(session_length: int) -> DelegationBudgetSpec:
 
 
 def _session(session_length: int, high_impact: bool, seq: int):
-    """Fresh session. Returns (pdp, envelope, budget, checker, action, token_id)."""
+    """Fresh session. Returns (pdp, envelope, budget, checker, action)."""
     principal = make_principal()
     envelope = AuthorizationEnvelope(
         envelope_id=f"bench-env-{seq}",
@@ -428,6 +433,9 @@ def _mint(pdp, envelope, action, n: int, seq: int) -> list[str]:
             approver_id="bench-approver",
             policy_version=envelope.policy_version,
             task_session_id=envelope.task_session_id,
+            # Token i is presented at the i-th admission of the session.
+            actor_chain=actor_chain(envelope, action.actor_principal_id),
+            history_position=i,
             ttl_seconds=3600.0,
         )
         ids.append(tid)
@@ -525,6 +533,13 @@ def _host_metadata(argv_command: str, iterations, warmup, repetitions, session_l
                 "ram_gb": float(ram)}
     except Exception:
         host = {"cpu": cpu, "platform": platform.platform()}
+        try:  # Linux: the model name from /proc/cpuinfo and the CPU count
+            model = next(line.split(":", 1)[1].strip()
+                         for line in Path("/proc/cpuinfo").read_text().splitlines()
+                         if line.startswith("model name"))
+            host.update(cpu=model, cpu_count=os.cpu_count())
+        except Exception:
+            pass
 
     return {
         "protocol": "appendix-d",
@@ -551,7 +566,7 @@ def _host_metadata(argv_command: str, iterations, warmup, repetitions, session_l
 def run_appendix_d(iterations: int, warmup: int, repetitions: int,
                    session_length: int, output: str | None,
                    argv_command: str) -> int:
-    print("\nAPC latency benchmark - Appendix D protocol")
+    print("\nAPC latency benchmark - Appendix C protocol (appendix-d)")
     print("=" * 78)
     print("iterations=%d  warmup=%d  repetitions=%d  session_length=%d"
           % (iterations, warmup, repetitions, session_length))
@@ -589,27 +604,36 @@ def run_appendix_d(iterations: int, warmup: int, repetitions: int,
                  s["p99_ms_median"], s["p99_ms_range"][0], s["p99_ms_range"][1],
                  s["p99_ms_highest_repetition"]))
 
-    # Paper Appendix D / section 6.2 reported values, for comparison only.
+    # The arXiv v1 figures, kept in the artifact for comparison only.
     reported = {
         "full_admissibility_c4_below_threshold": {"p50_ms": 0.060, "p99_ms": 0.310},
         "full_admissibility_c4_token_verified": {"p50_ms": 0.069, "p99_ms": 0.323},
         "composition_closure_isolated": {"p50_ms": 0.0013, "p99_ms": 0.0032},
         "envelope_narrowing": {"p50_ms": 0.016, "p99_ms": 0.062},
     }
-    print("\n" + "=" * 78)
-    print("MEASURED vs REPORTED (Appendix D table)")
-    print("=" * 78)
-    print("   %-42s %-18s %-18s" % ("component", "p50 meas/report", "p99 meas/report"))
-    for name, s in results.items():
-        rep = reported[name]
-        print("   %-42s %7.4f / %-7.4f  %7.4f / %-7.4f"
-              % (name, s["p50_ms_median"], rep["p50_ms"],
-                 s["p99_ms_median"], rep["p99_ms"]))
+    # Compare with the figures the revised manuscript reports (Section 6.7,
+    # Appendix C), read from the committed result file.
+    committed = Path(__file__).resolve().parent.parent / "evals" / "latency" / "results" / "latency_revision_linux.json"
+    if committed.exists():
+        manuscript = json.loads(committed.read_text(encoding="utf-8"))["results"]
+        print("\n" + "=" * 78)
+        print("MEASURED vs MANUSCRIPT (%s)" % committed.name)
+        print("=" * 78)
+        print("   %-42s %-18s %-18s" % ("component", "p50 meas/ms", "p99 meas/ms"))
+        for name, s in results.items():
+            ref = manuscript.get(name)
+            if ref is None:
+                continue
+            print("   %-42s %7.4f / %-7.4f  %7.4f / %-7.4f"
+                  % (name, s["p50_ms_median"], ref["p50_ms_median"],
+                     s["p99_ms_median"], ref["p99_ms_median"]))
 
     artifact = {
         "metadata": _host_metadata(argv_command, iterations, warmup, repetitions, session_length),
         "results": results,
-        "reported_in_paper": reported,
+        # The figures of the arXiv v1 manuscript, kept for comparison only; the
+        # revised manuscript reports this artifact's own "results".
+        "reported_in_arxiv_v1": reported,
     }
 
     if output:

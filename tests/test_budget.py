@@ -1,4 +1,4 @@
-"""Tests for apc_budget — delegation budget tracker."""
+"""Tests for apc.budget — delegation budget tracker."""
 
 from apc.budget import ActionCost, BudgetState
 from apc.core import DelegationBudgetSpec
